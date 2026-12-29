@@ -40,90 +40,113 @@ Clinica_ver2/
 
 ---
 
-## ⚡ Quick Start
+## ⚡ Quick Start Guide
 
-On Linux/macOS use `cp`; on Windows use `copy`.
+Follow these steps to get the full application up and running on your machine:
 
-### Step 1: Start the database
+### Step 1: Start the MySQL Database
 
-From the project root:
+1. From the root directory of the project, create your `.env` file from `.env.example`:
+   - **Linux / macOS**:
+     ```bash
+     cp .env.example .env
+     ```
+   - **Windows (PowerShell / Command Prompt)**:
+     ```powershell
+     copy .env.example .env
+     ```
 
-```bash
-cp .env.example .env
-```
+2. Open `.env` and fill in `MYSQL_ROOT_PASSWORD`, `CLINICA_OWNER_PASSWORD` and `CLINICA_APP_PASSWORD` (**letters and digits only**).
 
-Fill in `MYSQL_ROOT_PASSWORD`, `CLINICA_OWNER_PASSWORD` and `CLINICA_APP_PASSWORD` with long random values (**letters and digits only**), then:
+3. Start the database:
+   ```bash
+   docker compose up -d
+   ```
 
-```bash
-docker compose up -d
-```
+This starts a MySQL 8.4 container pre-configured with:
+- **Databases**: `clinica` (and `clinica_test` for tests)
+- **Accounts**: `clinica_owner` (creates the tables) and `clinica_app` (runs the application)
+- **Passwords**: the ones you set in `.env`
+- **Port**: `3306`
 
-This creates the `clinica` and `clinica_test` databases and two accounts:
+> **Note**: Database tables and constraints are initialized automatically by Spring Boot upon application startup. No manual SQL import is required.
 
-| Account | Used for | Rights |
-|---|---|---|
-| `clinica_owner` | `schema.sql` and `grants.sql` at startup | Creates tables and triggers, grants privileges |
-| `clinica_app` | The running application | Reads and writes application tables; can only add to the audit log |
+> **Used an older version of Clinica?** The accounts are created only on an empty data volume. Run `docker compose down -v` first. **This deletes all data in the database.**
 
-> The accounts are created **only when the data volume is empty**. To move an older database to them, export what you need, then run `docker compose down -v`. **This deletes all data in the volume.**
+---
 
-Tables are created by the backend at startup. No manual SQL import is needed.
+### Step 2: Configure and Start the Backend
 
-### Step 2: Configure and start the backend
+1. Navigate to the `backend/` directory:
+   ```bash
+   cd backend
+   ```
 
-```bash
-cd backend
-cp .env.example .env
-```
+2. Create your `.env` file from `.env.example`:
+   - **Linux / macOS**:
+     ```bash
+     cp .env.example .env
+     ```
+   - **Windows (PowerShell / Command Prompt)**:
+     ```powershell
+     copy .env.example .env
+     ```
 
-Set these in `backend/.env`:
+3. Open `backend/.env` and fill in:
+   - `DB_PASSWORD`: same as `CLINICA_APP_PASSWORD`
+   - `DB_OWNER_PASSWORD`: same as `CLINICA_OWNER_PASSWORD`
+   - `CLINICA_ADMIN_INITIAL_PASSWORD`: your first admin password (at least 12 characters, with a letter and a digit)
+   - `CLINICA_MFA_KEY`: a random key, generated with:
+     - **Linux / macOS**:
+       ```bash
+       openssl rand -base64 32
+       ```
+     - **Windows (PowerShell)**:
+       ```powershell
+       $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+       ```
 
-| Variable | What to put |
-|---|---|
-| `DB_PASSWORD` | Same as `CLINICA_APP_PASSWORD` |
-| `DB_OWNER_PASSWORD` | Same as `CLINICA_OWNER_PASSWORD` |
-| `CLINICA_MFA_KEY` | 32 random bytes in base64 (see below) |
-| `CLINICA_ADMIN_INITIAL_PASSWORD` | First admin password; must meet the password policy |
+   > Keep this key. Changing it breaks existing authenticator enrollments.
 
-Generate the MFA key:
+4. Start the Spring Boot backend server:
+   - **Linux / macOS**:
+     ```bash
+     ./mvnw spring-boot:run
+     ```
+   - **Windows**:
+     ```powershell
+     .\mvnw.cmd spring-boot:run
+     ```
 
-```bash
-openssl rand -base64 32
-```
+The backend server will start at **`http://localhost:8080`** (REST API base at **`http://localhost:8080/api`**).
 
-```powershell
-# Windows PowerShell, if openssl is not installed
-$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
-```
+---
 
-> Keep this key. Stored authenticator secrets are encrypted with it, so changing it breaks existing enrollments.
+### Step 3: Configure and Start the Frontend
 
-Start the server:
+1. Open a new terminal and navigate to the `frontend/` directory:
+   ```bash
+   cd frontend
+   ```
 
-```bash
-./mvnw spring-boot:run        # Windows: .\mvnw.cmd spring-boot:run
-```
+2. Install dependencies and start the Vite development server:
+   ```bash
+   npm install
+   npm run dev
+   ```
 
-The API runs at **`http://localhost:8080/api`**.
+3. Open your browser and navigate to **`http://localhost:5173`**.
 
-### Step 3: Start the frontend
+> No frontend `.env` file is needed for development.
 
-In a new terminal:
+---
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+### Step 4: First Sign-In
 
-Open **`http://localhost:5173`**. No frontend `.env` is needed in development: Vite forwards `/api` to the backend, so the browser sees one origin and session cookies work.
-
-### Step 4: First sign-in
-
-1. Sign in as `clinicadmin` (or your `CLINICA_ADMIN_USERNAME`) with the initial password.
-2. Change the password.
-3. Scan the QR code with your authenticator app and enter the 6-digit code.
-4. In **Users**, create receptionist and doctor accounts. A doctor account must be linked to a doctor record, so a receptionist has to register the doctor first.
+1. Sign in as `clinicadmin` with your initial admin password.
+2. Change the password when asked.
+3. Scan the QR code with an authenticator app (e.g. Google Authenticator) and enter the 6-digit code.
+4. Go to **Users** to create receptionist and doctor accounts. Register a doctor (as a receptionist) before creating that doctor's account.
 
 ---
 
