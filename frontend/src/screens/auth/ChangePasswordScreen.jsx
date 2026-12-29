@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { authApi } from "../../api/auth.js";
 import AuthLayout from "../../components/AuthLayout.jsx";
+import LockoutTimer from "../../components/LockoutTimer.jsx";
 
 // Mirrors SECURITY_SPEC 5.1 for feedback only; the server enforces it (and the common-password blocklist).
 function policyChecks(password, username) {
@@ -22,6 +23,7 @@ export default function ChangePasswordScreen({ username, onDone }) {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [lockSeconds, setLockSeconds] = useState(0);
 
   const checks = policyChecks(next, username);
   const matches = next !== "" && next === confirm;
@@ -36,6 +38,7 @@ export default function ChangePasswordScreen({ username, onDone }) {
       onDone({ nextStep: "ENROLL_MFA", ...result });
     } catch (err) {
       setError(err.message);
+      setLockSeconds(err.retryAfter ?? 0);
     } finally {
       setSubmitting(false);
     }
@@ -49,6 +52,7 @@ export default function ChangePasswordScreen({ username, onDone }) {
             {error}
           </div>
         )}
+        {lockSeconds > 0 && <LockoutTimer seconds={lockSeconds} />}
 
         <div className="form-group">
           <label htmlFor="cp-current">Current or temporary password</label>
@@ -98,7 +102,7 @@ export default function ChangePasswordScreen({ username, onDone }) {
           {confirm && !matches && <span className="login-field-error">Passwords do not match.</span>}
         </div>
 
-        <button type="submit" className="login-submit" disabled={submitting || !valid}>
+        <button type="submit" className="login-submit" disabled={submitting || lockSeconds > 0 || !valid}>
           {submitting ? "Saving…" : "Save password"}
         </button>
       </form>

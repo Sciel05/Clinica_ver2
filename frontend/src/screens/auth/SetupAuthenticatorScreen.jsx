@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { authApi } from "../../api/auth.js";
 import AuthLayout from "../../components/AuthLayout.jsx";
+import LockoutTimer from "../../components/LockoutTimer.jsx";
 import CodeInput from "../../components/CodeInput.jsx";
 
 export default function SetupAuthenticatorScreen({ onDone }) {
@@ -9,6 +10,7 @@ export default function SetupAuthenticatorScreen({ onDone }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [lockSeconds, setLockSeconds] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,6 +31,7 @@ export default function SetupAuthenticatorScreen({ onDone }) {
       onDone({ nextStep: "VERIFY_MFA", ...(await authApi.mfaEnable(code)) });
     } catch (err) {
       setError(err.message);
+      setLockSeconds(err.retryAfter ?? 0);
       setCode("");
     } finally {
       setSubmitting(false);
@@ -46,6 +49,7 @@ export default function SetupAuthenticatorScreen({ onDone }) {
             {error}
           </div>
         )}
+        {lockSeconds > 0 && <LockoutTimer seconds={lockSeconds} />}
 
         {setup && (
           <>
@@ -60,7 +64,7 @@ export default function SetupAuthenticatorScreen({ onDone }) {
               <label htmlFor="mfa-code">6-digit code</label>
               <CodeInput id="mfa-code" value={code} onChange={setCode} />
             </div>
-            <button type="submit" className="login-submit" disabled={submitting || code.length !== 6}>
+            <button type="submit" className="login-submit" disabled={submitting || lockSeconds > 0 || code.length !== 6}>
               {submitting ? "Confirming…" : "Confirm and continue"}
             </button>
           </>

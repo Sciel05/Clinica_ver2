@@ -107,7 +107,7 @@ public class AuthService {
         User user = activeUser(userId);
         if (!matches(currentPassword, user.getPasswordHash())) {
             boolean locked = registerFailure(user, "AUTH_LOGIN_FAILED", "wrong_current_password");
-            throw new AuthFailedException("Current password is incorrect.", locked);
+            throw rejected("Current password is incorrect.", user, locked);
         }
         policy.validate(newPassword, user.getUsername());
         if (newPassword.equals(currentPassword)) {
@@ -162,7 +162,7 @@ public class AuthService {
         OptionalLong step = totp.verify(crypto.decrypt(user.getMfaSecretEnc()), code, user.getMfaLastStep());
         if (step.isEmpty()) {
             boolean locked = registerFailure(user, "AUTH_MFA_FAILED", "wrong_code");
-            throw new AuthFailedException(AuthFailedException.BAD_CODE, locked);
+            throw rejected(AuthFailedException.BAD_CODE, user, locked);
         }
         return step.getAsLong();
     }
@@ -180,6 +180,15 @@ public class AuthService {
         audit.record("ACCOUNT_LOCKED", AuditOutcome.SUCCESS, Actor.of(user), "USER", user.getId().toString(),
                 Map.of("minutes", LOCK_DURATION.toMinutes()));
         return true;
+    }
+
+    /** After the password step only: telling an anonymous caller this would reveal which usernames exist. */
+    private static AuthFailedException rejected(String message, User user, boolean locked) {
+        if (locked) {
+            return AuthFailedException.locked(LOCK_DURATION);
+        }
+        int left = MAX_FAILED_ATTEMPTS - user.getFailedAttempts();
+        return new AuthFailedException(message + " " + left + (left == 1 ? " attempt" : " attempts") + " left.");
     }
 
     /** A half-finished sign-in is dropped if the account was locked or disabled in the meantime. */

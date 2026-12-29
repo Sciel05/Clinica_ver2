@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { authApi } from "../../api/auth.js";
 import AuthLayout from "../../components/AuthLayout.jsx";
+import LockoutTimer from "../../components/LockoutTimer.jsx";
 import CodeInput from "../../components/CodeInput.jsx";
 
 export default function VerifyCodeScreen({ onDone, onCancel }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [lockSeconds, setLockSeconds] = useState(0);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -16,6 +18,7 @@ export default function VerifyCodeScreen({ onDone, onCancel }) {
       onDone(await authApi.mfaVerify(code));
     } catch (err) {
       setError(err.message);
+      setLockSeconds(err.retryAfter ?? 0);
       setCode("");
     } finally {
       setSubmitting(false);
@@ -30,16 +33,19 @@ export default function VerifyCodeScreen({ onDone, onCancel }) {
             {error}
           </div>
         )}
+        {lockSeconds > 0 && <LockoutTimer seconds={lockSeconds} />}
         <div className="form-group">
           <label htmlFor="verify-code">6-digit code</label>
           <CodeInput id="verify-code" value={code} onChange={setCode} />
         </div>
-        <button type="submit" className="login-submit" disabled={submitting || code.length !== 6}>
+        <button type="submit" className="login-submit" disabled={submitting || lockSeconds > 0 || code.length !== 6}>
           {submitting ? "Verifying…" : "Verify"}
         </button>
-        <button type="button" className="login-link" onClick={onCancel}>
-          Back to sign in
-        </button>
+        {!lockSeconds && (
+          <button type="button" className="login-link" onClick={onCancel}>
+            Back to sign in
+          </button>
+        )}
         <p className="login-help">Lost your phone? Ask the clinic administrator to reset your authenticator.</p>
       </form>
     </AuthLayout>
