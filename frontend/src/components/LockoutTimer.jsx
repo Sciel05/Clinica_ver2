@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /** Counts down locally: the lock already ended the sign-in session, so there is nothing to ask the server. */
-export default function LockoutTimer({ seconds }) {
+export default function LockoutTimer({ seconds, backButton = true }) {
   const [until] = useState(() => Date.now() + seconds * 1000);
   const [now, setNow] = useState(Date.now);
 
@@ -18,9 +18,11 @@ export default function LockoutTimer({ seconds }) {
           ? `Try again in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
           : "You can sign in again now."}
       </p>
-      <button type="button" className="login-link" onClick={() => window.location.reload()}>
-        Back to sign in
-      </button>
+      {backButton && (
+        <button type="button" className="login-link" onClick={() => window.location.reload()}>
+          Back to sign in
+        </button>
+      )}
     </>
   );
 }

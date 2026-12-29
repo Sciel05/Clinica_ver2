@@ -117,7 +117,7 @@ Legend: ✅ allowed · ❌ denied (HTTP 403) · "linked" = see §4.2
 
 ### 5.3 Login flow
 1. `POST /api/auth/login {username, password}`
-   - Locked or disabled account, or wrong password → generic `401 "Invalid username or password."` (the same message for every case; never reveal which part failed). Count the failure (§5.4).
+   - Locked or disabled account, or wrong password → generic `401 "Invalid username or password."` plus the attempts left (the same replies for every case; never reveal which part failed). Count the failure (§5.4).
    - Correct password → create a session in a **pre-auth state** (no roles) and respond with `nextStep`: `CHANGE_PASSWORD`, `ENROLL_MFA` or `VERIFY_MFA`.
 2. **First login / after admin reset:** `CHANGE_PASSWORD` → `POST /api/auth/change-password`, then `ENROLL_MFA` → `GET /api/auth/mfa/setup` + `POST /api/auth/mfa/enable {code}`. **Order: password first, then TOTP.** No other endpoint is reachable until both are done.
 3. `POST /api/auth/mfa/verify {code}` → on success: **rotate the session ID**, grant the role authority, reset the failure counter, set `last_login_at`, record `authTime` in the session, and return the user profile with `lastLoginAt` (the previous login) so the UI can show "Last login: …".
@@ -127,8 +127,7 @@ Legend: ✅ allowed · ❌ denied (HTTP 403) · "linked" = see §4.2
 ### 5.4 Account lockout
 - **5 consecutive failed attempts → account locked for 15 minutes.** Wrong passwords **and** wrong TOTP codes count toward the **same** counter.
 - The counter resets on a fully successful login (password + TOTP). The lock lifts automatically after 15 minutes, or earlier through ADMIN "Unlock".
-- A locked account gets the same generic 401 as a wrong password.
-- After the password step (change password, TOTP enroll/verify) a failure message says how many attempts are left, and the failure that locks the account sends `Retry-After` so the screen can count down. The login endpoint never does either.
+- A failure message says how many attempts are left; a lock sends `Retry-After` so the screen can count down. At login, unknown and disabled usernames get the same counts and lock (kept in memory), so the replies do not show which usernames exist.
 - Audit every failure, every lock and every unlock.
 - **Known limitation (for the paper):** PCI DSS v4 8.3.4 asks for a lockout of at least 30 minutes. The group chose 15 minutes based on CIS Benchmarks (≥15 min) and the OWASP Testing Guide (5–30 min), balancing usability and denial-of-service risk (Liu et al., 2019).
 
