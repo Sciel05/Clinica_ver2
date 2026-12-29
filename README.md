@@ -1,225 +1,224 @@
 # 🏥 Clinica — Medical Office Management System
 
-Clinica is a modern, full-stack clinic management system designed for medical practices. It provides complete workflows for patient and doctor record management, real-time doctor availability checking, appointment booking, payment recording, and online billing via PayMongo.
+Clinica is a full-stack clinic management system for a single small outpatient clinic. It covers patient and doctor records, doctor availability, appointment booking and payment recording, behind staff sign-in with two-factor authentication, role-based access control and a tamper-evident audit log.
+
+> Use fictitious test data only. Encryption at rest, backups and HTTPS deployment are not part of this prototype.
 
 ---
 
 ## 🏗️ Project Architecture & Layout
 
 ```text
-ClinicSystem/
-├── docs/                      # Single Source of Truth Documentation
-│   ├── API_CONTRACT.md        # REST endpoints, request/response DTO schemas & error codes
-│   ├── DATA_MODEL.md          # Database schema, table structures, constraints & migrations
+Clinica_ver2/
+├── docs/                      # Documentation
+│   ├── API_CONTRACT.md        # REST endpoints, DTOs & error codes (clinic data)
+│   ├── DATA_MODEL.md          # Database schema and constraints
 │   ├── GENERAL_CONTEXT.md     # High-level architecture reference
-│   └── SITEMAP.md             # Frontend screen hierarchy & user navigation flows
-├── backend/                   # Java 21 & Spring Boot 4.1.x REST API
+│   ├── SECURITY_SPEC.md       # Authentication, permissions, sessions, audit (wins over code)
+│   └── SITEMAP.md             # Frontend screen hierarchy & navigation flows
+├── backend/                   # Java 21 & Spring Boot 4.1 REST API (Spring Security, JPA)
 │   ├── .env.example           # Sample environment variables for backend
 │   ├── mvnw / mvnw.cmd        # Cross-platform Maven wrapper
-│   ├── pom.xml                # Backend dependencies and build configuration
-│   └── src/main/              # Java application source and resources (schema.sql, application.properties)
-├── frontend/                  # React 19.3 & Vite 8 UI Application
+│   └── src/                   # Application source, SQL scripts and tests
+├── frontend/                  # React 19 & Vite 8 UI
 │   ├── .env.example           # Sample environment variables for frontend
-│   ├── package.json           # Frontend dependencies & npm scripts
-│   ├── vite.config.js         # Vite configuration
-│   └── src/                   # React components, screens, styling, and API clients
-├── docker-compose.yml         # MySQL 8.4 database service configuration
-└── README.md                  # Main project setup and developer guide
+│   └── src/                   # Screens, components, auth context, API clients
+├── docker/mysql-init/         # Creates the two database accounts on first start
+├── .env.example               # Database passwords for Docker Compose
+├── docker-compose.yml         # MySQL 8.4 service
+└── README.md
 ```
 
 ---
 
-## 📋 Prerequisites & System Requirements
+## 📋 Prerequisites
 
-Before running the project, make sure you have the following installed:
-
-1. **Java Development Kit (JDK) 21**:
-   - Verify installation: `java -version`
-2. **Node.js (v18.x, v20.x, or newer)** and **npm**:
-   - Verify installation: `node -v` and `npm -v`
-3. **Database (MySQL 8.4)**:
-   - **Recommended**: [Docker Desktop](https://www.docker.com/) to run MySQL using Docker Compose.
-   - **Alternative**: A local MySQL 8.4 installation running on port `3306`.
+1. **JDK 21** (`java -version`)
+2. **Node.js 20.19+ or 22.12+** (required by Vite 8) and **npm** (`node -v`, `npm -v`)
+3. **Docker Desktop** to run MySQL 8.4 through Docker Compose
+4. **An authenticator app** (Google Authenticator, Microsoft Authenticator, etc.). Every account must use one.
 
 ---
 
-## ⚡ Quick Start Guide
+## ⚡ Quick Start
 
-Follow these steps to get the full application up and running on your machine:
+On Linux/macOS use `cp`; on Windows use `copy`.
 
-### Step 1: Start the MySQL Database
+### Step 1: Start the database
 
-From the root directory of the project, run:
+From the project root:
+
+```bash
+cp .env.example .env
+```
+
+Fill in `MYSQL_ROOT_PASSWORD`, `CLINICA_OWNER_PASSWORD` and `CLINICA_APP_PASSWORD` with long random values (**letters and digits only**), then:
 
 ```bash
 docker compose up -d
 ```
 
-This starts a MySQL 8.4 container pre-configured with:
-- **Database**: `clinica`
-- **Username**: `clinica`
-- **Password**: `clinica`
-- **Port**: `3306`
+This creates the `clinica` and `clinica_test` databases and two accounts:
 
-> **Note**: Database tables and constraints are initialized automatically by Spring Boot upon application startup via `backend/src/main/resources/schema.sql`. No manual SQL import is required.
+| Account | Used for | Rights |
+|---|---|---|
+| `clinica_owner` | `schema.sql` and `grants.sql` at startup | Creates tables and triggers, grants privileges |
+| `clinica_app` | The running application | Reads and writes application tables; can only add to the audit log |
+
+> The accounts are created **only when the data volume is empty**. To move an older database to them, export what you need, then run `docker compose down -v`. **This deletes all data in the volume.**
+
+Tables are created by the backend at startup. No manual SQL import is needed.
+
+### Step 2: Configure and start the backend
+
+```bash
+cd backend
+cp .env.example .env
+```
+
+Set these in `backend/.env`:
+
+| Variable | What to put |
+|---|---|
+| `DB_PASSWORD` | Same as `CLINICA_APP_PASSWORD` |
+| `DB_OWNER_PASSWORD` | Same as `CLINICA_OWNER_PASSWORD` |
+| `CLINICA_MFA_KEY` | 32 random bytes in base64 (see below) |
+| `CLINICA_ADMIN_INITIAL_PASSWORD` | First admin password; must meet the password policy |
+
+Generate the MFA key:
+
+```bash
+openssl rand -base64 32
+```
+
+```powershell
+# Windows PowerShell, if openssl is not installed
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+```
+
+> Keep this key. Stored authenticator secrets are encrypted with it, so changing it breaks existing enrollments.
+
+Start the server:
+
+```bash
+./mvnw spring-boot:run        # Windows: .\mvnw.cmd spring-boot:run
+```
+
+The API runs at **`http://localhost:8080/api`**.
+
+### Step 3: Start the frontend
+
+In a new terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open **`http://localhost:5173`**. No frontend `.env` is needed in development: Vite forwards `/api` to the backend, so the browser sees one origin and session cookies work.
+
+### Step 4: First sign-in
+
+1. Sign in as `clinicadmin` (or your `CLINICA_ADMIN_USERNAME`) with the initial password.
+2. Change the password.
+3. Scan the QR code with your authenticator app and enter the 6-digit code.
+4. In **Users**, create receptionist and doctor accounts. A doctor account must be linked to a doctor record, so a receptionist has to register the doctor first.
 
 ---
 
-### Step 2: Configure and Start the Backend
+## 🔐 Security
 
-1. Navigate to the `backend/` directory:
-   ```bash
-   cd backend
-   ```
+### Roles
 
-2. Create your `.env` file from `.env.example`:
-   - **Linux / macOS**:
-     ```bash
-     cp .env.example .env
-     ```
-   - **Windows (PowerShell / Command Prompt)**:
-     ```powershell
-     copy .env.example .env
-     ```
+| Role | Screens | Can do |
+|---|---|---|
+| **Admin** | Users, Audit log | Manage accounts, reset passwords and authenticators, unlock accounts, view and verify the audit log. **No patient data.** |
+| **Receptionist** | Dashboard, Appointments, Patients, Doctors, Payments | Run clinic operations. **No medical history.** |
+| **Doctor** | Dashboard, Appointments, Patients, Doctors (read-only) | Own appointments; records and medical history of **linked patients** only (those with an appointment with that doctor) |
 
-3. Start the Spring Boot backend server:
-   - **Linux / macOS**:
-     ```bash
-     ./mvnw spring-boot:run
-     ```
-   - **Windows**:
-     ```powershell
-     .\mvnw.cmd spring-boot:run
-     ```
+The server enforces permissions and denies any endpoint that is not explicitly allowed.
 
-The backend server will start at **`http://localhost:8080`** (REST API base at **`http://localhost:8080/api`**).
+### Sign-in and sessions
+- Password (BCrypt) plus a TOTP code for every account.
+- Passwords: 12–64 characters, at least one letter and one digit, not containing the username, not a common password.
+- 5 failed password or code attempts lock the account for 15 minutes.
+- Sessions end after 15 minutes idle (with a warning 2 minutes before) or 8 hours in total. One active session per user. CSRF protection is on.
+
+### Audit log
+Sign-ins, access denials, account changes and patient-data reads and writes are recorded. If an audit record cannot be written, the action fails. Entries are hash-chained and protected by database triggers and privileges, so tampering can be detected.
+
+Full details: [`docs/SECURITY_SPEC.md`](docs/SECURITY_SPEC.md).
 
 ---
 
-### Step 3: Configure and Start the Frontend
+## 🌟 Features
 
-1. Open a new terminal and navigate to the `frontend/` directory:
-   ```bash
-   cd frontend
-   ```
-
-2. Create your `.env` file from `.env.example`:
-   - **Linux / macOS**:
-     ```bash
-     cp .env.example .env
-     ```
-   - **Windows (PowerShell / Command Prompt)**:
-     ```powershell
-     copy .env.example .env
-     ```
-
-3. Install dependencies and start the Vite development server:
-   ```bash
-   npm install
-   npm run dev
-   ```
-
-4. Open your browser and navigate to **`http://localhost:5173`**.
+- **Dashboard:** appointment overview with calendar, today's metrics and daily doctor availability.
+- **Patients:** registration, search, editing, archive and restore (patients are not deleted). Doctors add medical background and history.
+- **Doctors:** registry with a weekly shift schedule builder and on-duty status.
+- **Appointments:** 30-minute slots with double-booking prevention. Statuses: `SCHEDULED` ➔ `COMPLETED` ➔ `PAID`. Cancelling **permanently deletes** the appointment and its payment.
+- **Payments:** recorded for completed appointments.
+  - `CASH`: receiving staff member's name
+  - `CARD`: last 4 digits and approval code; 3, 6 or 12-month installments for ₱10,000 and up
+  - `GCASH`: 13-digit reference number
+  - `INSURANCE`: LOA / approval code
+- **Online payment (PayMongo): disabled.** The code remains, but its endpoints are not registered.
 
 ---
 
-## ⚙️ Environment Variables Reference
+## ⚙️ Environment Variables
+
+### Root (`.env`, used by Docker Compose)
+
+| Variable | Default | Description |
+|---|---|---|
+| `MYSQL_ROOT_PASSWORD` | *(required)* | MySQL root password |
+| `CLINICA_OWNER_PASSWORD` | *(required)* | Password of `clinica_owner` |
+| `CLINICA_APP_PASSWORD` | *(required)* | Password of `clinica_app` |
+| `MYSQL_PORT` | `3306` | Host port for MySQL |
 
 ### Backend (`backend/.env`)
 
-| Variable | Default Value | Description |
+| Variable | Value in `.env.example` | Description |
 |---|---|---|
-| `DB_URL` | `jdbc:mysql://localhost:3306/clinica` | JDBC connection URL for MySQL |
-| `DB_USERNAME` | `clinica` | MySQL user |
-| `DB_PASSWORD` | `clinica` | MySQL password |
-| `SERVER_PORT` | `8080` | Spring Boot HTTP port |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Allowed frontend origins for CORS |
-| `PAYMONGO_SECRET_KEY` | *(empty)* | PayMongo Sandbox API secret key (`sk_test_...`) |
-| `PAYMONGO_WEBHOOK_SECRET` | *(empty)* | PayMongo webhook signature secret (`whsk_...`) |
-| `PAYMONGO_SUCCESS_URL` | `http://localhost:5173/payments?status=success` | Redirect on completed checkout |
-| `PAYMONGO_CANCEL_URL` | `http://localhost:5173/payments?status=cancelled` | Redirect on cancelled checkout |
+| `DB_URL` | `jdbc:mysql://localhost:3306/clinica` | JDBC connection URL |
+| `DB_USERNAME` / `DB_PASSWORD` | `clinica_app` / *(empty)* | Runtime database account |
+| `DB_OWNER_USERNAME` / `DB_OWNER_PASSWORD` | `clinica_owner` / *(empty)* | Schema owner, used at startup |
+| `CLINICA_GRANTS` | *(commented out)* | Set to `grants-none` only for an old single-account database (weaker audit protection) |
+| `SERVER_PORT` | `8080` | HTTP port |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Allowed frontend origins |
+| `CLINICA_MFA_KEY` | *(empty, required)* | Encrypts authenticator secrets |
+| `CLINICA_ADMIN_USERNAME` | `clinicadmin` | First admin, created only if no admin exists |
+| `CLINICA_ADMIN_INITIAL_PASSWORD` | *(empty, required on first run)* | Changed at first sign-in |
+| `SESSION_COOKIE_SECURE` | `false` | Set `true` when served over HTTPS |
+| `PAYMONGO_*` | placeholders | Unused while PayMongo is disabled |
 
-### Frontend (`frontend/.env`)
+### Frontend (`frontend/.env`, optional)
 
-| Variable | Default Value | Description |
+| Variable | Default | Description |
 |---|---|---|
-| `VITE_API_BASE_URL` | `http://localhost:8080/api` | Base URL of the backend REST API |
+| `VITE_API_BASE_URL` | `/api` | Leave unset in development |
 
 ---
 
-## 🌟 Core System Modules & Features
+## 🧪 Testing & Building
 
-### 1. 📊 Dashboard
-- Live operational dashboard with summary metric cards (Patient Visits, Confirmed Appointments, Cancelled Visits).
-- Today's appointment schedule table.
-- Real-time doctor duty and availability tracker.
+Backend integration tests run against the Docker MySQL and **wipe the tables of their database**, so never point them at real data. Add to `backend/.env`:
 
-### 2. 👥 Patient Management
-- Patient registry with search and filter capabilities.
-- Create and edit patient details (name, age, contact, ailment, insurance provider).
-- Chronological patient medical history logging.
-- Safe cascade deletion (removes associated history and appointment records).
-
-### 3. 🩺 Doctor Management & Shift Scheduling
-- Doctor registry with weekly multi-day duty shift schedule builder.
-- Configurable time blocks (start time, end time, day of week).
-- Live on-duty status indicators based on local day and clock time.
-
-### 4. 📅 Appointment Scheduling
-- Dynamic slot availability engine (`GET /api/appointments/availability?date=...`).
-- 30-minute interval slot booking with automatic double-booking prevention.
-- Appointment lifecycle statuses: `SCHEDULED` ➔ `COMPLETED` (or `CANCELLED`).
-
-### 5. 💳 Payment Processing
-- **Supported Manual Payment Modes**:
-  - `CASH`: Records the receiving staff member's name.
-  - `CARD`: Records card last 4 digits, POS authorization code, and optional 3/6/12-month installment plans for transactions ≥ ₱10,000.
-  - `GCASH`: Records 13-digit transaction reference number and displays sample QR code.
-  - `INSURANCE`: Records insurance LOA or approval authorization code.
-- **PayMongo Sandbox Online Checkout**:
-  - Staff can launch hosted checkout sessions (`POST /api/appointments/{id}/paymongo-checkout`).
-  - Asynchronous webhook receiver (`POST /api/webhooks/paymongo`) automatically marks payment and appointment as paid with gateway reference tracking.
-- Collapsible payment audit history with detailed receipt breakdowns.
-
----
-
-## 📦 How to Create a Clean Zip for Sharing
-
-When sharing this project as a `.zip` archive, make sure to exclude build artifacts and dependencies to keep the file size lightweight (< 1MB instead of > 200MB):
-
-### Files and folders to exclude from your zip:
-- `backend/target/`
-- `frontend/node_modules/`
-- `frontend/dist/`
-- `.env` files with private credentials (recipient can copy from `.env.example`)
-- `.git/` (if sharing a source zip)
-- `.idea/` or `.vscode/`
-
-### Creating a clean zip via terminal:
-
-- **Linux / macOS**:
-  ```bash
-  zip -r clinica-system.zip . -x "*/node_modules/*" "*/target/*" "*/dist/*" "*/.git/*" "*.env"
-  ```
-- **Windows (PowerShell)**:
-  ```powershell
-  # Clean build artifacts first:
-  cd backend; .\mvnw.cmd clean; cd ..
-  # Compress project folder without node_modules:
-  Compress-Archive -Path * -DestinationPath ClinicaSystem.zip -CompressionLevel Optimal
-  ```
-
----
-
-## 🛠️ Verification & Building for Production
-
-### Verify Backend Compilation
-```bash
-cd backend
-./mvnw clean test-compile   # Windows: .\mvnw.cmd clean test-compile
+```properties
+CLINICA_TEST_DB_URL=jdbc:mysql://localhost:3306/clinica_test
+CLINICA_TEST_APP_PASSWORD=<password of clinica_app>
+CLINICA_TEST_OWNER_PASSWORD=<password of clinica_owner>
 ```
 
-### Verify Frontend Production Bundle
+```bash
+cd backend
+./mvnw test                   # Windows: .\mvnw.cmd test
+```
+
+Results are appended to `backend/target/test-evidence.csv`.
+
 ```bash
 cd frontend
 npm run build
@@ -227,23 +226,33 @@ npm run build
 
 ---
 
-## ❓ Troubleshooting & FAQs
+## 📦 Sharing a Clean Zip
 
-1. **Port 3306 is already in use**:
-   - If you have an existing local MySQL service running, either stop it (`net stop MySQL80` on Windows) or adjust `docker-compose.yml` and `DB_URL` in `backend/.env` to use another port (e.g., `3307:3306`).
+From the project root:
 
-2. **Backend cannot connect to MySQL**:
-   - Verify the database container is running: `docker compose ps`
-   - Ensure the credentials in `backend/.env` match `docker-compose.yml` (`clinica` / `clinica`).
+```bash
+git archive --format=zip -o ClinicaSystem.zip HEAD
+```
 
-3. **CORS errors in browser console**:
-   - Ensure `CORS_ALLOWED_ORIGINS` in `backend/.env` contains `http://localhost:5173`.
+This packs only committed files, so `.env` secrets, `node_modules/`, `target/` and `dist/` are left out. Commit your changes first.
 
 ---
 
-## 📚 Complete Documentation Links
+## ❓ Troubleshooting
 
-- **[API Contract](docs/API_CONTRACT.md)**: Full REST API specification with request/response schemas.
-- **[Data Model](docs/DATA_MODEL.md)**: Database tables, fields, constraints, and relationships.
-- **[Architecture & Context](docs/GENERAL_CONTEXT.md)**: System design and development guide.
-- **[UI Sitemap](docs/SITEMAP.md)**: Screen hierarchy and user action workflows.
+1. **`docker compose up` says to set a password:** fill in all three passwords in the root `.env`.
+2. **Port 3306 is already in use:** change `MYSQL_PORT` in the root `.env` and the port in `DB_URL` (and `CLINICA_TEST_DB_URL`).
+3. **Backend gets "Access denied" from MySQL:** check that the passwords in `backend/.env` match the root `.env`. If the volume existed before these accounts, see the note in Step 1.
+4. **Backend fails at startup over the admin account:** set `CLINICA_ADMIN_INITIAL_PASSWORD` to a password that meets the policy.
+5. **Authenticator codes are rejected:** check that the clocks on your phone and computer are correct.
+6. **Account is locked:** wait 15 minutes, or have an admin unlock it.
+
+---
+
+## 📚 Documentation
+
+- [Security Spec](docs/SECURITY_SPEC.md)
+- [API Contract](docs/API_CONTRACT.md)
+- [Data Model](docs/DATA_MODEL.md)
+- [Architecture & Context](docs/GENERAL_CONTEXT.md)
+- [UI Sitemap](docs/SITEMAP.md)
