@@ -23,7 +23,7 @@ public class CorsConfig implements WebMvcConfigurer {
                 .allowedOrigins(allowedOrigins)
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
-                .exposedHeaders("X-Session-Expires-At")
+                .exposedHeaders("X-Session-Expires-At", "Retry-After")
                 .allowCredentials(true);
     }
 }

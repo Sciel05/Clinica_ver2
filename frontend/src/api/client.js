@@ -40,7 +40,9 @@ async function request(path, options = {}) {
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.message ?? `Request failed: ${response.status}`);
+    const error = new Error(body.message ?? `Request failed: ${response.status}`);
+    error.retryAfter = Number(response.headers.get("Retry-After")) || 0; // seconds, set on account lockout
+    throw error;
   }
 
   if (response.status === 204) return null;

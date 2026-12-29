@@ -128,6 +128,7 @@ Legend: ✅ allowed · ❌ denied (HTTP 403) · "linked" = see §4.2
 - **5 consecutive failed attempts → account locked for 15 minutes.** Wrong passwords **and** wrong TOTP codes count toward the **same** counter.
 - The counter resets on a fully successful login (password + TOTP). The lock lifts automatically after 15 minutes, or earlier through ADMIN "Unlock".
 - A locked account gets the same generic 401 as a wrong password.
+- After the password step (change password, TOTP enroll/verify) a failure message says how many attempts are left, and the failure that locks the account sends `Retry-After` so the screen can count down. The login endpoint never does either.
 - Audit every failure, every lock and every unlock.
 - **Known limitation (for the paper):** PCI DSS v4 8.3.4 asks for a lockout of at least 30 minutes. The group chose 15 minutes based on CIS Benchmarks (≥15 min) and the OWASP Testing Guide (5–30 min), balancing usability and denial-of-service risk (Liu et al., 2019).
 

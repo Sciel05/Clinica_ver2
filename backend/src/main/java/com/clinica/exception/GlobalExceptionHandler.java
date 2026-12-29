@@ -6,6 +6,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -25,7 +26,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AuthFailedException.class)
     public ResponseEntity<ApiError> handleAuthFailed(AuthFailedException ex) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ApiError(401, ex.getMessage()));
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.UNAUTHORIZED);
+        if (ex.retryAfter() != null) {
+            response.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.retryAfter().toSeconds()));
+        }
+        return response.body(new ApiError(401, ex.getMessage()));
     }
 
     // Security exceptions thrown from controllers belong to Spring Security (401/403 handlers that also audit),

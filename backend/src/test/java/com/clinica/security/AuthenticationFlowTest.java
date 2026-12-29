@@ -182,6 +182,7 @@ class AuthenticationFlowTest extends IntegrationTestBase {
         assertThat(users.findById(user.getId()).orElseThrow().getLockedUntil()).as("not locked after four").isNull();
         ResultActions fifth = verify(session, "000001");
         assertThat(status(fifth)).as("5th failure").isEqualTo(401);
+        assertThat(fifth.andReturn().getResponse().getHeader("Retry-After")).isEqualTo("900");
         assertThat(users.findById(user.getId()).orElseThrow().getLockedUntil()).as("locked after five").isNotNull();
         assertThat(status(verify(session, code(0)))).as("the half-finished sign-in was dropped").isEqualTo(401);
 
