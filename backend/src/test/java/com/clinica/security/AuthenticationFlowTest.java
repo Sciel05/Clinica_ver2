@@ -32,7 +32,6 @@ class AuthenticationFlowTest extends IntegrationTestBase {
 
     private static final byte[] SECRET = "12345678901234567890".getBytes(StandardCharsets.US_ASCII);
     private static final String SECRET_BASE32 = TotpService.base32(SECRET);
-    private static final String GENERIC = "{\"status\":401,\"message\":\"Invalid username or password.\"}";
 
     // ---- plumbing ------------------------------------------------------------------------------------------
 
@@ -88,23 +87,26 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     // ---- 12.4 authentication ----------------------------------------------------------------------------------
 
     @Test
-    void unknownUserWrongPasswordLockedAndDisabledAllGetTheSameResponse() throws Exception {
-        User wrongPassword = enrolled("wrongpw");
+    void unknownWrongPasswordAndDisabledAccountsGetTheSameResponses() throws Exception {
+        enrolled("wrongpw");
         User disabled = enrolled("disabled1");
         disabled.setEnabled(false);
         users.save(disabled);
-        User locked = enrolled("lockedone");
-        for (int i = 0; i < 5; i++) login("lockedone", "bad-password-" + i, null);
 
-        List<String> bodies = new ArrayList<>();
-        bodies.add(login("nobody", PASSWORD, null).andReturn().getResponse().getContentAsString());
-        bodies.add(login(wrongPassword.getUsername(), "not-the-password", null).andReturn().getResponse().getContentAsString());
-        bodies.add(login(disabled.getUsername(), PASSWORD, null).andReturn().getResponse().getContentAsString());
-        ResultActions lockedAttempt = login(locked.getUsername(), PASSWORD, null);
-        assertThat(status(lockedAttempt)).isEqualTo(401);
-        bodies.add(lockedAttempt.andReturn().getResponse().getContentAsString());
+        List<String> real = failures("wrongpw");
 
-        assertThat(bodies).containsOnly(GENERIC);
+        assertThat(real.get(0)).contains("4 attempts left");
+        assertThat(failures("nobody")).isEqualTo(real);
+        assertThat(failures("disabled1")).isEqualTo(real);
+    }
+
+    private List<String> failures(String username) throws Exception {
+        List<String> replies = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            var response = login(username, "bad-password-" + i, null).andReturn().getResponse();
+            replies.add(response.getStatus() + " " + response.getContentAsString() + " " + response.getHeader("Retry-After"));
+        }
+        return replies;
     }
 
     @Test
@@ -186,7 +188,7 @@ class AuthenticationFlowTest extends IntegrationTestBase {
         assertThat(users.findById(user.getId()).orElseThrow().getLockedUntil()).as("locked after five").isNotNull();
         assertThat(status(verify(session, code(0)))).as("the half-finished sign-in was dropped").isEqualTo(401);
 
-        assertThat(login("lockme", PASSWORD, null).andReturn().getResponse().getContentAsString()).isEqualTo(GENERIC);
+        assertThat(login("lockme", PASSWORD, null).andReturn().getResponse().getContentAsString()).contains("locked");
         clock.advance(Duration.ofMinutes(14).plusSeconds(59));
         assertThat(status(login("lockme", PASSWORD, null))).as("still locked at 14:59").isEqualTo(401);
         clock.advance(Duration.ofSeconds(1));

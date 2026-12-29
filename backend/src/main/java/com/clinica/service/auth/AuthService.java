@@ -12,6 +12,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -43,6 +45,19 @@ public class AuthService {
     private final AuditService audit;
     private final Clock clock;
     private final String dummyHash;
+    // Stand-in counters for unknown and disabled usernames, so their replies match a real account's.
+    // shortcut: in memory, forgotten on restart and limited to 10,000 names; store them if that matters.
+    private final Map<String, Shadow> shadows = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Shadow> eldest) {
+            return size() > 10_000;
+        }
+    };
+
+    private static final class Shadow {
+        int attempts;
+        Instant lockedUntil;
+    }
 
     public AuthService(UserRepository users, PasswordEncoder encoder, PasswordPolicy policy, TotpService totp,
                        MfaCrypto crypto, AuditService audit, Clock clock) {
@@ -70,7 +85,7 @@ public class AuthService {
             matches(password, dummyHash);
             audit.record("AUTH_LOGIN_FAILED", AuditOutcome.FAILURE, Actor.ANONYMOUS, null, null,
                     Map.of("reason", "unknown_user"));
-            throw new AuthFailedException(AuthFailedException.BAD_CREDENTIALS);
+            throw shadowRejected(username);
         }
 
         Instant now = Instant.now(clock);
@@ -80,7 +95,7 @@ public class AuthService {
             if (now.isBefore(user.getLockedUntil())) {
                 audit.record("AUTH_LOGIN_FAILED", AuditOutcome.FAILURE, Actor.of(user), "USER",
                         user.getId().toString(), Map.of("reason", "locked")); // a locked account is not extended
-                throw new AuthFailedException(AuthFailedException.BAD_CREDENTIALS);
+                throw AuthFailedException.locked(Duration.between(now, user.getLockedUntil()));
             }
             user.setLockedUntil(null);
             user.setFailedAttempts(0);
@@ -90,11 +105,11 @@ public class AuthService {
         if (!user.isEnabled()) {
             audit.record("AUTH_LOGIN_FAILED", AuditOutcome.FAILURE, Actor.of(user), "USER", user.getId().toString(),
                     Map.of("reason", "disabled"));
-            throw new AuthFailedException(AuthFailedException.BAD_CREDENTIALS);
+            throw shadowRejected(username);
         }
         if (!passwordOk) {
-            registerFailure(user, "AUTH_LOGIN_FAILED", "wrong_password");
-            throw new AuthFailedException(AuthFailedException.BAD_CREDENTIALS);
+            boolean locked = registerFailure(user, "AUTH_LOGIN_FAILED", "wrong_password");
+            throw rejected(AuthFailedException.BAD_CREDENTIALS, user.getFailedAttempts(), locked);
         }
         audit.record("AUTH_LOGIN_PASSWORD_OK", AuditOutcome.SUCCESS, Actor.of(user), "USER", user.getId().toString(),
                 Map.of("nextStep", nextStep(user).name()));
@@ -107,7 +122,7 @@ public class AuthService {
         User user = activeUser(userId);
         if (!matches(currentPassword, user.getPasswordHash())) {
             boolean locked = registerFailure(user, "AUTH_LOGIN_FAILED", "wrong_current_password");
-            throw rejected("Current password is incorrect.", user, locked);
+            throw rejected("Current password is incorrect.", user.getFailedAttempts(), locked);
         }
         policy.validate(newPassword, user.getUsername());
         if (newPassword.equals(currentPassword)) {
@@ -162,7 +177,7 @@ public class AuthService {
         OptionalLong step = totp.verify(crypto.decrypt(user.getMfaSecretEnc()), code, user.getMfaLastStep());
         if (step.isEmpty()) {
             boolean locked = registerFailure(user, "AUTH_MFA_FAILED", "wrong_code");
-            throw rejected(AuthFailedException.BAD_CODE, user, locked);
+            throw rejected(AuthFailedException.BAD_CODE, user.getFailedAttempts(), locked);
         }
         return step.getAsLong();
     }
@@ -182,12 +197,28 @@ public class AuthService {
         return true;
     }
 
-    /** After the password step only: telling an anonymous caller this would reveal which usernames exist. */
-    private static AuthFailedException rejected(String message, User user, boolean locked) {
+    private synchronized AuthFailedException shadowRejected(String username) {
+        Instant now = Instant.now(clock);
+        Shadow shadow = shadows.computeIfAbsent(username.toLowerCase(Locale.ROOT), key -> new Shadow());
+        if (shadow.lockedUntil != null) {
+            if (now.isBefore(shadow.lockedUntil)) {
+                return AuthFailedException.locked(Duration.between(now, shadow.lockedUntil));
+            }
+            shadow.lockedUntil = null;
+            shadow.attempts = 0;
+        }
+        boolean locked = ++shadow.attempts >= MAX_FAILED_ATTEMPTS;
+        if (locked) {
+            shadow.lockedUntil = now.plus(LOCK_DURATION);
+        }
+        return rejected(AuthFailedException.BAD_CREDENTIALS, shadow.attempts, locked);
+    }
+
+    private static AuthFailedException rejected(String message, int attempts, boolean locked) {
         if (locked) {
             return AuthFailedException.locked(LOCK_DURATION);
         }
-        int left = MAX_FAILED_ATTEMPTS - user.getFailedAttempts();
+        int left = MAX_FAILED_ATTEMPTS - attempts;
         return new AuthFailedException(message + " " + left + (left == 1 ? " attempt" : " attempts") + " left.");
     }
 

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { authApi } from "../../api/auth.js";
 import AuthLayout from "../../components/AuthLayout.jsx";
+import LockoutTimer from "../../components/LockoutTimer.jsx";
 
 export default function LoginScreen({ onLogin, notice }) {
   const [username, setUsername] = useState("");
@@ -8,17 +9,20 @@ export default function LoginScreen({ onLogin, notice }) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [lock, setLock] = useState(null); // { name, seconds, at } for the username that is locked
 
   async function handleSubmit(event) {
     event.preventDefault();
     setError(null);
     setSubmitting(true);
+    setLock(null);
+    const name = username.trim();
     try {
       await authApi.csrf();
-      const name = username.trim();
       onLogin(await authApi.login(name, password), name);
     } catch (err) {
       setError(err.message);
+      if (err.retryAfter) setLock({ name, seconds: err.retryAfter, at: Date.now() });
       setPassword("");
     } finally {
       setSubmitting(false);
@@ -40,6 +44,10 @@ export default function LoginScreen({ onLogin, notice }) {
             <div className="login-error" role="alert">
               {error}
             </div>
+          )}
+
+          {lock && lock.name === username.trim() && (
+            <LockoutTimer key={lock.at} seconds={lock.seconds} backButton={false} />
           )}
 
           <div className="form-group">
