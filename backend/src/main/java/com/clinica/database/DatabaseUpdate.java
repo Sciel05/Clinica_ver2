@@ -63,7 +63,11 @@ public final class DatabaseUpdate {
 
     /** Runs the scripts, then records which version of them this database has. */
     public static void apply(DataSource owner, String grants) {
-        new ResourceDatabasePopulator(new ClassPathResource("schema.sql"), new ClassPathResource(grants + ".sql")).execute(owner);
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(owner);
+        ResourceDatabasePopulator routines = new ResourceDatabasePopulator(new ClassPathResource("routines.sql"));
+        routines.setSeparator("$$"); // the statements inside a routine already end with ;
+        routines.execute(owner);
+        new ResourceDatabasePopulator(new ClassPathResource(grants + ".sql")).execute(owner);
         new JdbcTemplate(owner).update("REPLACE INTO schema_version (id, fingerprint, updated_at) VALUES (1, ?, UTC_TIMESTAMP(3))",
                 fingerprint(grants));
     }
@@ -72,7 +76,7 @@ public final class DatabaseUpdate {
     static String fingerprint(String grants) {
         try {
             MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
-            for (String script : new String[]{"schema.sql", grants + ".sql"}) {
+            for (String script : new String[]{"schema.sql", "routines.sql", grants + ".sql"}) {
                 String text = new ClassPathResource(script).getContentAsString(StandardCharsets.UTF_8);
                 sha256.update(text.replace("\r\n", "\n").getBytes(StandardCharsets.UTF_8)); // Git may change line endings
             }

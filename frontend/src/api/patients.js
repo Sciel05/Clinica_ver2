@@ -21,6 +21,20 @@ export function saveNoteDraft(patientId, text) {
   return api.put(`/patients/${patientId}/note-draft`, { text });
 }
 
+// Records past the retention period, legal holds and disposal requests
+export function getRetention() {
+  return api.get("/retention");
+}
+
+// An admin must approve before anything is erased
+export function requestDisposal(patientId, reason) {
+  return api.post(`/patients/${patientId}/disposal-requests`, { reason });
+}
+
+export function placeLegalHold(patientId, reason) {
+  return api.post(`/patients/${patientId}/legal-hold`, { reason });
+}
+
 export function updatePatient(patientId, patient) {
   return api.put(`/patients/${patientId}`, patient);
 }

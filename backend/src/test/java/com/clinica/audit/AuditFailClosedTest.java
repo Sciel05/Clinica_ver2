@@ -53,6 +53,21 @@ class AuditFailClosedTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Admin approves erasing a record while the audit write is made to fail",
+            expected = "500; the record is not erased and the request is still waiting")
+    void anErasureIsRolledBackWhenItsAuditRowFails() throws Exception {
+        jdbc.update("UPDATE appointments SET appointment_date = appointment_date - INTERVAL 10 YEAR WHERE patient_id = ?", patient1.getId());
+        assertThat(status(post(rita, "/api/patients/" + patient1.getId() + "/disposal-requests", "{\"reason\":\"old\"}"))).isEqualTo(201);
+        Long request = jdbc.queryForObject("SELECT MAX(id) FROM disposal_requests", Long.class);
+        doThrow(new IllegalStateException("audit store down")).when(audit)
+                .record(eq("DISPOSAL_APPROVED"), any(), any(), any(), any(), any());
+
+        assertThat(status(post(admin, "/api/admin/disposal-requests/" + request + "/approve", null))).isEqualTo(500);
+        assertThat(jdbc.queryForObject("SELECT name FROM patients WHERE id = ?", String.class, patient1.getId())).isEqualTo("Pia Garcia");
+        assertThat(jdbc.queryForObject("SELECT status FROM disposal_requests WHERE id = ?", String.class, request)).isEqualTo("PENDING");
+    }
+
+    @Test
     @Evidence(input = "Admin disables an account while the audit write is made to fail",
             expected = "500 and the account stays enabled")
     void anAdminChangeIsRolledBackToo() throws Exception {

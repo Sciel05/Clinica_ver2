@@ -13,6 +13,10 @@ export const adminApi = {
   listReversalRequests: () => api.get("/admin/reversal-requests"),
   // decision: "approve" | "reject"
   decideReversal: (id, decision) => api.post(`/admin/reversal-requests/${id}/${decision}`),
+  retention: () => api.get("/admin/retention"),
+  recordRetentionReview: () => api.post("/admin/retention/review"),
+  decideDisposal: (id, decision) => api.post(`/admin/disposal-requests/${id}/${decision}`),
+  releaseLegalHold: (id, reason) => api.post(`/admin/legal-holds/${id}/release`, { reason }),
   doctorOptions: () => api.get("/admin/doctor-options"),
   // action: "disable" | "enable" | "unlock" | "reset-password" | "reset-mfa"
   userAction: (id, action) => api.post(`/admin/users/${id}/${action}`),

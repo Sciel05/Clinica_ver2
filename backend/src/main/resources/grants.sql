@@ -7,9 +7,10 @@
 --   audit_log         SELECT, INSERT                (no UPDATE, no DELETE)
 --   audit_chain_head  SELECT, UPDATE                (the chain's last hash moves forward)
 -- Clinic records are permanent, so it cannot delete them either, and medical history can only be added to:
---   patients, appointments, payments, reversal_requests   SELECT, INSERT, UPDATE
+--   patients, appointments, payments, reversal_requests, disposal_requests, legal_holds   SELECT, INSERT, UPDATE
 --   patient_medical_history            SELECT, INSERT
 -- Unsent notes (note_drafts) are not records yet, and it must be able to delete them.
+-- An old record is erased only through the procedure erase_patient (routines.sql), which it may call.
 -- A new table needs a block here, or the application cannot touch it.
 
 SET @sql = CONCAT('GRANT SELECT ON `', DATABASE(), '`.`schema_version` TO ''clinica_app''@''%''');
@@ -68,6 +69,26 @@ EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
 SET @sql = CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON `', DATABASE(), '`.`note_drafts` TO ''clinica_app''@''%''');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = CONCAT('GRANT SELECT, INSERT, UPDATE ON `', DATABASE(), '`.`disposal_requests` TO ''clinica_app''@''%''');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = CONCAT('GRANT SELECT, INSERT, UPDATE ON `', DATABASE(), '`.`legal_holds` TO ''clinica_app''@''%''');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = CONCAT('GRANT SELECT ON `', DATABASE(), '`.`last_consultations` TO ''clinica_app''@''%''');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = CONCAT('GRANT EXECUTE ON PROCEDURE `', DATABASE(), '`.`erase_patient` TO ''clinica_app''@''%''');
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;

@@ -93,7 +93,7 @@ public class PatientService {
     }
 
     public List<PatientResponse> listForFrontDesk(boolean archived) {
-        List<PatientResponse> result = patientRepository.findByArchived(archived).stream().map(this::toResponse).toList();
+        List<PatientResponse> result = patientRepository.findByArchivedAndErasedAtIsNull(archived).stream().map(this::toResponse).toList();
         audit.record("PATIENT_LIST_VIEWED", AuditOutcome.SUCCESS, Actor.current(), null, null,
                 Map.of("count", result.size(), "archived", archived));
         return result;
@@ -108,7 +108,7 @@ public class PatientService {
 
     public PatientResponse updatePatient(Long id, PatientRequest request) {
         rejectMedicalBackground(request);
-        Patient patient = find(id);
+        Patient patient = findForChange(id);
 
         String targetName = (request.name() != null && !request.name().trim().isEmpty())
                 ? normalizeName(request.name())
@@ -158,14 +158,14 @@ public class PatientService {
     }
 
     public PatientResponse archivePatient(AuthUser caller, Long id) {
-        Patient patient = find(id);
+        Patient patient = findForChange(id);
         patient.archive(caller.id(), Instant.now(clock).truncatedTo(ChronoUnit.MILLIS));
         audit.record("PATIENT_ARCHIVED", AuditOutcome.SUCCESS, Actor.of(caller), "PATIENT", id.toString(), null);
         return toResponse(patientRepository.save(patient));
     }
 
     public PatientResponse restorePatient(AuthUser caller, Long id) {
-        Patient patient = find(id);
+        Patient patient = findForChange(id);
         patient.restore();
         audit.record("PATIENT_RESTORED", AuditOutcome.SUCCESS, Actor.of(caller), "PATIENT", id.toString(), null);
         return toResponse(patientRepository.save(patient));
@@ -235,7 +235,11 @@ public class PatientService {
     }
 
     private Patient find(Long id) {
-        return patientRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
+        return patientRepository.findByIdAndErasedAtIsNull(id).orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
+    }
+
+    private Patient findForChange(Long id) {
+        return patientRepository.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
     }
 
     private String normalizeName(String name) {

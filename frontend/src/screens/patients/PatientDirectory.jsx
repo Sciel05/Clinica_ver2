@@ -1,10 +1,11 @@
-import { isActive, visitReason } from "../../utils/visits.js";
+import { askReason, isActive, visitReason } from "../../utils/visits.js";
 import { useEffect, useState } from "react";
 import {
   getPatients,
   registerPatient,
   updatePatient,
   archivePatient,
+  placeLegalHold,
   restorePatient,
   setMedicalBackground,
 } from "../../api/patients.js";
@@ -164,6 +165,17 @@ export default function PatientDirectory() {
       loadData();
     } catch (err) {
       setError(err.message);
+    }
+  }
+
+  async function handleLegalHold(patient) {
+    const reason = askReason("Why must this record be kept? It cannot be erased until an administrator releases it. Leave out names and medical details.");
+    if (!reason) return;
+    try {
+      await placeLegalHold(patient.id, reason);
+      window.alert("This record is now under legal hold.");
+    } catch (err) {
+      window.alert(err.message);
     }
   }
 
@@ -669,6 +681,11 @@ export default function PatientDirectory() {
                     </button>
                   )}
                   <div style={{ display: "flex", gap: "0.6rem" }}>
+                    {!isDoctor && (
+                      <button type="button" className="secondary-btn" onClick={() => handleLegalHold(selectedPatientForHistory)}>
+                        Legal hold
+                      </button>
+                    )}
                     {!isDoctor && (
                       <button
                         type="button"

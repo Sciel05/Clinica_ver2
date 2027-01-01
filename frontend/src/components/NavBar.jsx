@@ -4,9 +4,9 @@ const ROLE_LABELS = { ADMIN: "Administrator", RECEPTIONIST: "Receptionist", DOCT
 
 // UX only: the server enforces the real permissions (SECURITY_SPEC 4).
 export const ROLE_SCREENS = {
-  RECEPTIONIST: ["dashboard", "appointments", "patients", "doctors", "payments"],
+  RECEPTIONIST: ["dashboard", "appointments", "patients", "doctors", "payments", "retention"],
   DOCTOR: ["dashboard", "appointments", "patients", "doctors"],
-  ADMIN: ["admin", "reversals", "audit"],
+  ADMIN: ["admin", "reversals", "retention", "audit"],
 };
 
 const manila = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" });
@@ -28,6 +28,17 @@ const NAV_ITEMS = [
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <polyline points="9 14 4 9 9 4"></polyline>
         <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
+      </svg>
+    ),
+  },
+  {
+    key: "retention",
+    label: "Old records",
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <polyline points="21 8 21 21 3 21 3 8"></polyline>
+        <rect x="1" y="3" width="22" height="5"></rect>
+        <line x1="10" y1="12" x2="14" y2="12"></line>
       </svg>
     ),
   },

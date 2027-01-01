@@ -19,6 +19,7 @@ or standard, and none of these ideas is new by itself.
 | F9 | The application changed its own tables at startup and held the owner password | A separate command does it; the application refuses to start with that password |
 | F10 | A note being typed was lost when the session ended | A draft is kept on the server for its author, for 72 hours |
 | F11 | Nothing reminded the admin to save an audit checkpoint | A reminder every 7 days, until it is done |
+| F12 | Patient records were kept forever | Listed 7 years after the last consultation, erased only when two people agree, never under a legal hold |
 
 ## F1. Who wrote a medical note, and when (playbook phase 1)
 - **Problem:** `patient_medical_history` held only text, so nobody could tell who wrote an entry or when.
@@ -138,8 +139,29 @@ or standard, and none of these ideas is new by itself.
 - **Limit:** the system knows that the file was downloaded, not where it was put or whether it still exists.
 - **Tests:** `CheckpointReminderTest`.
 
+## F12. Old records: 7 years, two people, and a legal hold
+- **Problem:** nothing was ever deleted. RA 10173 Sec. 11(e) says personal data is kept only as long as necessary.
+- **The period:** we keep outpatient records for **7 years after the last consultation**, following DOH Department Circular 2021-0226 (item 16: 3 years active, 4 in storage), which is addressed to government and private health facilities. NPC Advisory Opinion 2020-009 accepts that a health facility bases its period on the DOH's schedule; it cites the older one from 1996.
+- **Counted from the last consultation**, not from when the record was made: the latest visit that was not cancelled, or the latest clinical note if that is later. A visit nobody marked as cancelled counts, even if the patient did not come. That errs towards keeping.
+- **Nothing is erased by itself.** Records past the limit are only listed, for the receptionist and the admin. A receptionist requests disposal with a reason, and an admin who is a different person approves or rejects.
+- **Yearly review:** the admin marks the list as reviewed, and the screen asks for it again after a year. Without that, "nothing is deleted automatically" can quietly become "forever". Yearly is our choice, not from the circular.
+- **Legal hold:** a receptionist can put any record on hold, at any age, with a reason. It leaves the list and cannot be erased until an admin releases it, also with a reason. This is for possible court cases.
+  - The circular gives a medico-legal period of 25 years from the date of record and/or 7 years after the case is resolved, but it lists that under **Emergency Room records** (item 6), not for all records. We found no such period for outpatient records, so the hold has no end date and a person decides.
+- **What "erase" means here:** the medical history and drafts are deleted. Name, contact, age, complaint, insurance, visit reasons, cancellation reasons and hold reasons are overwritten. The patient row stays as "Erased record". It cannot be undone or edited, restored or booked.
+- **What stays:** the dates of visits, the doctor, and the payments. The circular's schedule showed us no rule for payment records, and deleting them would break the clinic's accounts. How long those must be kept (tax rules) is **not decided**. Insurance references, payment references and void or refund reasons stay with the payment and could still point to a person. The disposal request and the audit log stay too, with the record number.
+- **The application still cannot delete records.** It can only call one database procedure, `erase_patient`, which runs with the owner's rights and checks again: approved, by someone else, no hold, more than 7 years.
+- **Admin sees** the record number, dates and the reasons, and no patient name. So the admin checks the dates and the reason, not who the patient is.
+- **Audit:** `DISPOSAL_REQUESTED`, `_APPROVED`, `_REJECTED`, `_BLOCKED`, `LEGAL_HOLD_PLACED`, `_RELEASED`, `RETENTION_REVIEWED`, `RETENTION_LIST_VIEWED`. Reasons are not copied there. If the log entry cannot be written, nothing is erased.
+- **Limits:**
+  - Copies in database backups and MySQL's own log files are not erased.
+  - A patient with no visit and no dated note is never listed.
+  - The system cannot know about a court case by itself. Someone has to place the hold.
+  - The circular has longer periods for other records, such as psychiatric ones (25 years). The system does not tell them apart; those need a hold.
+  - Two people who cooperate can erase an old record. Someone who controls the application's own database account could change visit dates or requests, and so pass the procedure's checks.
+  - The opinion also says patients must be told how long their data is kept. That is for the clinic to do; the system does not do it.
+- **Tests:** `RetentionTest`, `AuditFailClosedTest`, `AuditCompletenessTest`, `AccessMatrixTest`.
+
 ## Not done
-- **Retention.** Nothing is deleted, and there is no retention period yet. RA 10173 Sec. 11(e) says data is kept only as long as necessary, so "keep everything" needs a limit decided by the clinic.
 - **Partial refunds.**
 
 ## Sources
@@ -148,6 +170,8 @@ Cite a source in the paper only after reading it yourselves to the level you cit
 | Source | Read for this work |
 |---|---|
 | RA 10173 (Data Privacy Act of 2012), Secs. 11, 16, 20 | Text, on [lawphil.net](https://lawphil.net/statutes/repacts/ra2012/ra_10173_2012.html) (the official site refused automated reading) |
+| DOH Department Circular 2021-0226, 31 May 2021, with its records disposition schedule | The health record items, in the [official file](https://drive.google.com/file/d/1R4-5TlSrB8Owi_Kp32uurPSohPnA1EbT/view) linked from the [DOH page](https://sites.google.com/view/doh-hfdb/updates/dc-2021-0226) |
+| NPC Advisory Opinion 2020-009, 4 February 2020 | The [opinion](https://privacy.gov.ph/wp-content/uploads/2020/10/Redacted-Advisory-Opinion-No.-2020-009.pdf), names removed by the NPC; we read most of it, not every line |
 | NIST SP 800-53 Rev. 5, AU-9, AU-9(2), AU-9(3), AC-5 | Control text, on the [csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/au/au-9/) copy, not NIST's own PDF |
 | athenahealth, "User Guide: Record Access Restriction" | The [help page](https://help.athenahealth.com/Ohelp/Content/Features/C_Record_Access_Restriction_A.htm), read 1 January 2027; it shows no date or version |
 | DISA, Application Security and Development STIG, rule V-222506 | The rule's text on [STIG Viewer](https://www.stigviewer.com/stigs/application_security_and_development/2025-09-09/finding/V-222506), a third-party copy, not DISA's own file |
@@ -158,4 +182,4 @@ Cite a source in the paper only after reading it yourselves to the level you cit
 | Schneier and Kelsey, "Secure Audit Logs to Support Computer Forensics", ACM TISSEC, 1999 | [Abstract](https://www.schneier.com/academic/archives/1999/05/secure_audit_logs_to.html) only. Listed in the playbook; not relied on above |
 | Crosby and Wallach, "Efficient Data Structures for Tamper-Evident Logging", USENIX Security 2009 | Search summary only. Listed in the playbook; not relied on above |
 | RBTBAC (Zhang et al., 2011) | **Not opened** (site unreachable). Listed in the playbook |
-| ReBAC in OpenMRS; NPC Circular 2023-06; DOH AO 2020-0030; DOH DC 2021-0226 | **Not opened.** Listed in the playbook; nothing above rests on them |
+| ReBAC in OpenMRS; NPC Circular 2023-06; DOH AO 2020-0030 | **Not opened.** Listed in the playbook; nothing above rests on them |

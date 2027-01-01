@@ -3,7 +3,7 @@ package com.clinica.service.payment;
 import com.clinica.config.ClinicTime;
 import com.clinica.dto.payment.ReversalRequestResponse;
 import com.clinica.dto.payment.ReversePaymentRequest;
-import com.clinica.exception.ReversalBlockedException;
+import com.clinica.exception.ActionBlockedException;
 import com.clinica.exception.ResourceNotFoundException;
 import com.clinica.model.appointment.Appointment;
 import com.clinica.model.appointment.AppointmentStatus;
@@ -37,7 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
  * calls for one payment run one after the other.
  */
 @Service
-@Transactional(noRollbackFor = ReversalBlockedException.class)
+@Transactional(noRollbackFor = ActionBlockedException.class)
 public class ReversalService {
 
     private final ReversalRequestRepository requests;
@@ -128,12 +128,12 @@ public class ReversalService {
     }
 
     /** Records the blocked attempt and returns the exception to throw. */
-    private ReversalBlockedException blocked(AuthUser caller, Payment payment, ReversalType type, String attempt, String rule,
+    private ActionBlockedException blocked(AuthUser caller, Payment payment, ReversalType type, String attempt, String rule,
                                             HttpStatus status, String message) {
         audit.record(type + "_BLOCKED", AuditOutcome.DENIED, Actor.of(caller), "APPOINTMENT",
                 payment.getAppointment().getId().toString(),
                 Map.of("paymentId", payment.getId(), "attempt", attempt, "rule", rule));
-        return new ReversalBlockedException(status, message);
+        return new ActionBlockedException(status, message);
     }
 
     private List<ReversalRequestResponse> toResponses(List<ReversalRequest> found, AuthUser caller) {

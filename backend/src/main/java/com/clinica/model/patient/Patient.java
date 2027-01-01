@@ -25,6 +25,10 @@ public class Patient extends Person {
     @Column(name = "archived_by")
     private Long archivedBy;
 
+    /** Set by the database procedure erase_patient only. */
+    @Column(name = "erased_at", insertable = false, updatable = false)
+    private Instant erasedAt;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(
             name = "patient_medical_history",

@@ -4,7 +4,7 @@
 -- Which version of these scripts the database has. The application refuses to start on another one.
 CREATE TABLE IF NOT EXISTS schema_version (
     id          TINYINT PRIMARY KEY CHECK (id = 1),
-    fingerprint CHAR(64) NOT NULL,      -- SHA-256 of schema.sql and grants.sql
+    fingerprint CHAR(64) NOT NULL,      -- SHA-256 of schema.sql, routines.sql and grants.sql
     updated_at  DATETIME(3) NOT NULL    -- UTC
 );
 
@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS patients (
     insurance_provider VARCHAR(100) NULL,
     archived           BOOLEAN NOT NULL DEFAULT FALSE,
     archived_at        DATETIME(3) NULL,
-    archived_by        BIGINT NULL
+    archived_by        BIGINT NULL,
+    erased_at          DATETIME(3) NULL     -- UTC; the personal details were erased (docs/DECISIONS.md F12)
 );
 
 CREATE TABLE IF NOT EXISTS patient_medical_history (
@@ -600,3 +601,56 @@ CREATE TABLE IF NOT EXISTS note_drafts (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE
 );
+
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'patients' AND COLUMN_NAME = 'erased_at') = 0,
+              'ALTER TABLE patients ADD COLUMN erased_at DATETIME(3) NULL',
+              'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Retention (docs/DECISIONS.md F12). Two people erase an old record: one asks, another decides.
+CREATE TABLE IF NOT EXISTS disposal_requests (
+    id                BIGINT AUTO_INCREMENT PRIMARY KEY,
+    patient_id        BIGINT NOT NULL,
+    last_consultation DATE NOT NULL,        -- as it was when requested
+    reason            VARCHAR(255) NOT NULL,
+    status            VARCHAR(10) NOT NULL DEFAULT 'PENDING',
+    requested_by      BIGINT NOT NULL,
+    requested_at      DATETIME(3) NOT NULL, -- UTC
+    decided_by        BIGINT NULL,
+    decided_at        DATETIME(3) NULL,     -- UTC
+    active_request    TINYINT GENERATED ALWAYS AS (IF(status = 'PENDING', 1, NULL)) STORED,
+    FOREIGN KEY (patient_id) REFERENCES patients(id),
+    CONSTRAINT uq_disposal_requests_active UNIQUE (patient_id, active_request),
+    CONSTRAINT chk_disposal_requests_status CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    CONSTRAINT chk_disposal_requests_decision CHECK ((status = 'PENDING') = (decided_by IS NULL AND decided_at IS NULL)
+        AND (decided_by IS NULL) = (decided_at IS NULL)),
+    CONSTRAINT chk_disposal_requests_second_person CHECK (decided_by IS NULL OR decided_by <> requested_by)
+);
+
+-- A record under legal hold cannot be erased, however old it is.
+CREATE TABLE IF NOT EXISTS legal_holds (
+    id             BIGINT AUTO_INCREMENT PRIMARY KEY,
+    patient_id     BIGINT NOT NULL,
+    reason         VARCHAR(255) NOT NULL,
+    placed_by      BIGINT NOT NULL,
+    placed_at      DATETIME(3) NOT NULL,    -- UTC
+    released_by    BIGINT NULL,
+    released_at    DATETIME(3) NULL,        -- UTC
+    release_reason VARCHAR(255) NULL,
+    active_hold    TINYINT GENERATED ALWAYS AS (IF(released_at IS NULL, 1, NULL)) STORED,
+    FOREIGN KEY (patient_id) REFERENCES patients(id),
+    CONSTRAINT uq_legal_holds_active UNIQUE (patient_id, active_hold),
+    CONSTRAINT chk_legal_holds_release CHECK ((released_at IS NULL) = (released_by IS NULL)
+        AND (released_at IS NULL) = (release_reason IS NULL))
+);
+
+-- The latest visit that was not cancelled, or the latest clinical note if that is later (clinic time, UTC+8).
+CREATE OR REPLACE VIEW last_consultations AS
+SELECT patient_id, MAX(consulted_on) AS last_on
+FROM (SELECT patient_id, appointment_date AS consulted_on FROM appointments WHERE status <> 'CANCELLED'
+      UNION ALL
+      SELECT patient_id, DATE(recorded_at + INTERVAL 8 HOUR) FROM patient_medical_history WHERE recorded_at IS NOT NULL) consultations
+GROUP BY patient_id;

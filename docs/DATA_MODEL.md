@@ -29,9 +29,10 @@ classes, and in the API contract — this is what keeps both sides in sync.
 | contact | VARCHAR(30) | required |
 | ailment | VARCHAR(255) | required |
 | insurance_provider | VARCHAR(100) | optional |
-| archived | BOOLEAN | default FALSE; patients are archived, never deleted |
+| archived | BOOLEAN | default FALSE; patients are archived; old ones can be erased, the row stays |
 | archived_at | DATETIME(3) | optional |
 | archived_by | BIGINT | optional; id of the user who archived |
+| erased_at | DATETIME(3) | UTC; set when the personal details were erased (DECISIONS.md F12) |
 
 ## patient_medical_history
 | Column | Type | Notes |
@@ -99,6 +100,15 @@ Named CHECK constraints (the database copy of the Java validation):
 - `chk_payments_reversal`: VOID and REFUNDED rows have who, when and why; others don't.
 - `chk_payments_method_details`: each payment method and payment mode (manual vs gateway) has exactly its required detail columns filled in; the others are null.
 - `chk_payments_installment`: installment_months is NULL, or 3/6/12 on a CARD payment of at least 10,000.00.
+
+## disposal_requests
+Asking for and deciding the erasure of an old record. `uq_disposal_requests_active`: one pending request per patient. `chk_disposal_requests_second_person`: the requester cannot decide. Columns: id, patient_id, last_consultation (when requested), reason, status (PENDING, APPROVED, REJECTED), requested_by, requested_at, decided_by, decided_at.
+
+## legal_holds
+A record on hold cannot be erased. `uq_legal_holds_active`: one active hold per patient. Columns: id, patient_id, reason, placed_by, placed_at, released_by, released_at, release_reason.
+
+## last_consultations (view)
+patient_id and last_on: the latest visit not cancelled, or the latest dated note if later. The procedure `erase_patient` (`routines.sql`) uses it too.
 
 ## reversal_requests
 | Column | Type | Notes |

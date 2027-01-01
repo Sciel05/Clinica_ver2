@@ -91,6 +91,14 @@ class AccessMatrixTest extends IntegrationTestBase {
         EXPECTED.put("PUT /api/patients/{id}/medical-background", DOCTOR_ONLY);
         EXPECTED.put("GET /api/patients/{id}/note-draft", DOCTOR_ONLY);
         EXPECTED.put("PUT /api/patients/{id}/note-draft", DOCTOR_ONLY);
+        EXPECTED.put("GET /api/retention", FRONT_DESK);
+        EXPECTED.put("POST /api/patients/{id}/disposal-requests", FRONT_DESK);
+        EXPECTED.put("POST /api/patients/{id}/legal-hold", FRONT_DESK);
+        EXPECTED.put("GET /api/admin/retention", ADMIN_ONLY);
+        EXPECTED.put("POST /api/admin/retention/review", ADMIN_ONLY);
+        EXPECTED.put("POST /api/admin/disposal-requests/{id}/approve", ADMIN_ONLY);
+        EXPECTED.put("POST /api/admin/disposal-requests/{id}/reject", ADMIN_ONLY);
+        EXPECTED.put("POST /api/admin/legal-holds/{id}/release", ADMIN_ONLY);
 
         EXPECTED.put("GET /api/doctors", FRONT_DESK_OR_DOCTOR);
         EXPECTED.put("POST /api/doctors", FRONT_DESK);
@@ -233,6 +241,7 @@ class AccessMatrixTest extends IntegrationTestBase {
         if (path.startsWith("/api/doctors/")) path = path.replace("{id}", String.valueOf(doctorB.getId()));
         if (path.startsWith("/api/admin/users/")) path = path.replace("{id}", String.valueOf(rita.getId()));
         if (path.startsWith("/api/payments/") || path.startsWith("/api/admin/reversal-requests/")) path = path.replace("{id}", "999999"); // no payment in the fixture
+        if (path.startsWith("/api/admin/disposal-requests/") || path.startsWith("/api/admin/legal-holds/")) path = path.replace("{id}", "999999");
         if (path.equals("/api/appointments/availability")) path += "?date=2031-01-04";
         return path;
     }

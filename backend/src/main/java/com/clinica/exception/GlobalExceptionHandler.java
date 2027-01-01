@@ -74,8 +74,8 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(409, ex.getMessage()));
     }
 
-    @ExceptionHandler(ReversalBlockedException.class)
-    public ResponseEntity<ApiError> handleReversalBlocked(ReversalBlockedException ex) {
+    @ExceptionHandler(ActionBlockedException.class)
+    public ResponseEntity<ApiError> handleActionBlocked(ActionBlockedException ex) {
         return ResponseEntity.status(ex.status()).body(new ApiError(ex.status().value(), ex.getMessage()));
     }
 

@@ -78,7 +78,7 @@ public class AppointmentService {
         }
 
         // Validate patient exists
-        Patient patient = patientRepository.findById(request.patientId())
+        Patient patient = patientRepository.findByIdForUpdate(request.patientId())
                 .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
         if (patient.isArchived()) {
             throw new InvalidRecordDataException("This patient is archived. Restore the patient before booking.");

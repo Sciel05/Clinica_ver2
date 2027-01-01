@@ -47,6 +47,7 @@ ClinicSystem/
 │   └── src/main/resources/
 │       ├── application.properties
 │       ├── schema.sql           # DDL initializing tables
+│       ├── routines.sql         # The procedure that erases an old record
 │       └── data.sql             # Data initialization
 ├── frontend/
 │   ├── src/
@@ -111,6 +112,10 @@ ClinicSystem/
 | | `POST` | `/api/payments/{id}/reversal-requests` | Request a void or refund (an admin must approve) |
 | | `GET` | `/api/admin/reversal-requests` | List void and refund requests (admin) |
 | | `POST` | `/api/admin/reversal-requests/{id}/approve`, `/reject` | Decide a void or refund (admin, a different person) |
+| **Old records** | `GET` | `/api/retention`, `/api/admin/retention` | Records past 7 years, holds and requests |
+| | `POST` | `/api/patients/{id}/disposal-requests`, `/legal-hold` | Request erasing an old record, or protect one |
+| | `POST` | `/api/admin/disposal-requests/{id}/approve`, `/reject` | Decide it (admin, a different person) |
+| | `POST` | `/api/admin/legal-holds/{id}/release`, `/api/admin/retention/review` | Release a hold, record the yearly review |
 | | `GET` | `/api/payments` | List all payment transactions |
 | | `POST` | `/api/appointments/{id}/paymongo-checkout` | Create hosted PayMongo checkout session |
 | | `POST` | `/api/webhooks/paymongo` | PayMongo asynchronous webhook event receiver |

@@ -77,6 +77,7 @@ Clinica Management System
 | **Doctors** | `src/screens/doctors/DoctorDirectory.jsx` | `GET /api/doctors`<br>`POST /api/doctors`<br>`PUT /api/doctors/{id}`<br>`DELETE /api/doctors/{id}` | Clinical staff directory with schedule viewer and doctor registration / editing modal. |
 | **Payments** | `src/screens/payments/PaymentsScreen.jsx` | `GET /api/payments`<br>`GET /api/appointments`<br>`POST /api/appointments/{id}/payment`<br>`POST /api/payments/{id}/reversal-requests` | Billing, payment recording, void and refund requests. |
 | **Voids & refunds** (admin) | `src/screens/admin/ReversalsScreen.jsx` | `GET /api/admin/reversal-requests`<br>`POST /api/admin/reversal-requests/{id}/approve`, `/reject` | Approve or reject void and refund requests. |
+| **Old records** | `src/screens/patients/RetentionScreen.jsx` | `GET /api/retention`, `/api/admin/retention`<br>`POST /api/patients/{id}/disposal-requests`, `/legal-hold`<br>`POST /api/admin/disposal-requests/{id}/approve`, `/reject`<br>`POST /api/admin/legal-holds/{id}/release`<br>`POST /api/admin/retention/review` | Records past 7 years: the receptionist requests disposal or places a hold, an admin decides. |
 
 
 ---

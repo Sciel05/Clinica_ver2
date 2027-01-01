@@ -65,6 +65,8 @@ Legend: ✅ allowed · ❌ denied (HTTP 403) · "linked" = see §4.2
 | Register / edit patient (name, age, contact, ailment, insurance) | ❌ | ✅ | ❌ |
 | Set or replace medical background | ❌ | ❌ | linked only; adds an entry, never overwrites |
 | Keep an unsent note as a draft | ❌ | ❌ | linked only; own drafts only |
+| See records past retention, request disposal, place a legal hold | ❌ (sees the list without names) | ✅ | ❌ |
+| Decide a disposal, release a hold, record the yearly review | ✅ (not one's own request) | ❌ | ❌ |
 | Append medical-history entry | ❌ | ❌ | linked only |
 | Archive / restore patient | ❌ | ✅ | ❌ |
 | Hard-delete patient | ❌ | ❌ | ❌ (endpoint removed) |
@@ -164,7 +166,7 @@ Legend: ✅ allowed · ❌ denied (HTTP 403) · "linked" = see §4.2
 | Access denials | `ACCESS_DENIED` (403, with method + path), `UNAUTHENTICATED_REQUEST` (401 on a protected endpoint) |
 | Admin actions | `USER_CREATED`, `USER_UPDATED`, `USER_DISABLED`, `USER_ENABLED`, `ROLE_CHANGED`, `DOCTOR_LINK_CHANGED`, `PASSWORD_RESET_BY_ADMIN`, `MFA_RESET_BY_ADMIN`, `AUDIT_LOG_VIEWED`, `AUDIT_CHAIN_VERIFIED`, `AUDIT_CHECKPOINT_EXPORTED`; `AUDIT_KEY_STARTED` (system) |
 | Patient reads | `PATIENT_LIST_VIEWED` (**one event per list request**, details include result count and filters), `PATIENT_RECORD_VIEWED` (details include whether history was returned) |
-| Patient changes | `PATIENT_CREATED`, `PATIENT_UPDATED`, `PATIENT_ARCHIVED`, `PATIENT_RESTORED`, `MEDICAL_HISTORY_APPENDED`, `MEDICAL_BACKGROUND_SET`, `NOTE_DRAFT_STARTED`, `NOTE_DRAFT_OPENED`, `NOTE_DRAFT_DELETED` (later autosaves of the same draft are not logged), `NOTE_DRAFTS_EXPIRED` (system, with the count) |
+| Patient changes | `PATIENT_CREATED`, `PATIENT_UPDATED`, `PATIENT_ARCHIVED`, `PATIENT_RESTORED`, `MEDICAL_HISTORY_APPENDED`, `MEDICAL_BACKGROUND_SET`, `NOTE_DRAFT_STARTED`, `NOTE_DRAFT_OPENED`, `NOTE_DRAFT_DELETED` (later autosaves of the same draft are not logged), `NOTE_DRAFTS_EXPIRED` (system, with the count), `RETENTION_LIST_VIEWED`, `RETENTION_REVIEWED`, `DISPOSAL_REQUESTED`, `DISPOSAL_APPROVED`, `DISPOSAL_REJECTED`, `DISPOSAL_BLOCKED`, `LEGAL_HOLD_PLACED`, `LEGAL_HOLD_RELEASED` |
 | Doctors | `DOCTOR_LIST_VIEWED`, `DOCTOR_CREATED`, `DOCTOR_UPDATED`, `DOCTOR_SCHEDULE_CHANGED`, `DOCTOR_DELETED` |
 | Appointments | `AVAILABILITY_VIEWED`, `APPOINTMENT_LIST_VIEWED`, `APPOINTMENT_BOOKED`, `APPOINTMENT_COMPLETED`, `APPOINTMENT_CANCELLED` |
 | Payments | `PAYMENT_LIST_VIEWED`, `PAYMENT_RECORDED`, `VOID_REQUESTED`, `VOID_APPROVED`, `VOID_REJECTED`, `VOID_BLOCKED`, `REFUND_REQUESTED`, `REFUND_APPROVED`, `REFUND_REJECTED`, `REFUND_BLOCKED` (details of blocked ones name the rule), `REVERSAL_REQUEST_LIST_VIEWED`; `PAYMENT_VOIDED`, `PAYMENT_REFUNDED` (before two-person approval) |
@@ -183,6 +185,8 @@ Passwords (even wrong ones), TOTP codes or secrets, raw session IDs, CSRF tokens
 - Limitation to state in the paper: a MySQL root/owner user can still bypass these controls; the hash chain makes such tampering **detectable**, not impossible.
 
 ### 7.6 Retention
+Patient records: 7 years after the last consultation, then erased only by request and approval, never under a legal hold ([DECISIONS.md](DECISIONS.md) F12).
+
 Keep all audit records; no deletion in the prototype. A formal retention policy is future work (NPC Circular 2023-06 asks that security logs be kept longer than general logs, with backup).
 
 ### 7.7 Timestamps
@@ -221,6 +225,12 @@ Keep all audit records; no deletion in the prototype. A formal retention policy 
 | PATCH | `/api/patients/{id}/archive`, `/restore` | RECEPTIONIST |
 | PUT | `/api/patients/{id}/medical-background` | DOCTOR, linked patients only. Body `{background}` (1 to 2000 characters); adds an entry. Audited as `MEDICAL_BACKGROUND_SET` without the text |
 | GET, PUT | `/api/patients/{id}/note-draft` | DOCTOR, linked patients only, own draft only. Kept 72 hours after the last change. [DECISIONS.md](DECISIONS.md) F10 |
+| GET | `/api/retention` | RECEPTIONIST |
+| POST | `/api/patients/{id}/disposal-requests`, `/legal-hold` | RECEPTIONIST. Body `{reason}` |
+| GET | `/api/admin/retention` | ADMIN, without patient names |
+| POST | `/api/admin/disposal-requests/{id}/approve`, `/reject` | ADMIN, not the requester. [DECISIONS.md](DECISIONS.md) F12 |
+| POST | `/api/admin/legal-holds/{id}/release` | ADMIN. Body `{reason}` |
+| POST | `/api/admin/retention/review` | ADMIN |
 
 `reset-password` generates a random temporary password, returns it **once** in the response for the admin to hand over privately, sets `must_change_password=true`, and is audited (the password itself is not logged).
 

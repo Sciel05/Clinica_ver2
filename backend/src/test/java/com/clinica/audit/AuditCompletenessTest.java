@@ -261,6 +261,28 @@ class AuditCompletenessTest extends IntegrationTestBase {
                         "{\"reason\":\"patient asked\"}"),
                 row("APPOINTMENT_CANCELLED", "SUCCESS", "rita", "APPOINTMENT", apptB2.getId()));
 
+        // ---- retention
+        String because7 = "{\"reason\":\"yearly review\"}";
+        String disposal = "/api/patients/" + p1 + "/disposal-requests";
+        expect("disposal of a recent record blocked", () -> post(rita, disposal, because7), row("DISPOSAL_BLOCKED", "DENIED", "rita", "PATIENT", p1));
+        jdbc.update("UPDATE appointments SET appointment_date = appointment_date - INTERVAL 10 YEAR WHERE patient_id = ?", p1);
+        ownerJdbc.update("UPDATE patient_medical_history SET recorded_at = recorded_at - INTERVAL 10 YEAR WHERE patient_id = ?", p1);
+        expect("retention list, front desk", () -> get(rita, "/api/retention"), row("RETENTION_LIST_VIEWED", "SUCCESS", "rita", null, null));
+        expect("retention list, admin", () -> get(admin, "/api/admin/retention"), row("RETENTION_LIST_VIEWED", "SUCCESS", "admin1", null, null));
+        expect("retention review", () -> post(admin, "/api/admin/retention/review", null), row("RETENTION_REVIEWED", "SUCCESS", "admin1", null, null));
+        expect("legal hold placed", () -> post(rita, "/api/patients/" + p1 + "/legal-hold", because7), row("LEGAL_HOLD_PLACED", "SUCCESS", "rita", "PATIENT", p1));
+        String hold = jdbc.queryForObject("SELECT MAX(id) FROM legal_holds", String.class);
+        expect("legal hold released", () -> post(admin, "/api/admin/legal-holds/" + hold + "/release", because7),
+                row("LEGAL_HOLD_RELEASED", "SUCCESS", "admin1", "PATIENT", p1));
+        expect("disposal requested", () -> post(rita, disposal, because7), row("DISPOSAL_REQUESTED", "SUCCESS", "rita", "PATIENT", p1));
+        String keep = jdbc.queryForObject("SELECT MAX(id) FROM disposal_requests", String.class);
+        expect("disposal rejected", () -> post(admin, "/api/admin/disposal-requests/" + keep + "/reject", null),
+                row("DISPOSAL_REJECTED", "SUCCESS", "admin1", "PATIENT", p1));
+        post(rita, disposal, because7);
+        String erase = jdbc.queryForObject("SELECT MAX(id) FROM disposal_requests", String.class);
+        expect("disposal approved", () -> post(admin, "/api/admin/disposal-requests/" + erase + "/approve", null),
+                row("DISPOSAL_APPROVED", "SUCCESS", "admin1", "PATIENT", p1));
+
         double completeness = 100.0 * (scenarios - problems.size()) / scenarios;
         System.out.printf("AUDIT COMPLETENESS: %d of %d scenarios wrote exactly the expected rows (%.1f%%)%n",
                 scenarios - problems.size(), scenarios, completeness);

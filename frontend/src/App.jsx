@@ -6,6 +6,7 @@ import SessionWarning from "./components/SessionWarning.jsx";
 import LoadingSpinner from "./components/LoadingSpinner.jsx";
 import DashboardScreen from "./screens/dashboard/DashboardScreen.jsx";
 import PatientDirectory from "./screens/patients/PatientDirectory.jsx";
+import RetentionScreen from "./screens/patients/RetentionScreen.jsx";
 import DoctorDirectory from "./screens/doctors/DoctorDirectory.jsx";
 import AppointmentList from "./screens/appointments/AppointmentList.jsx";
 import PaymentsScreen from "./screens/payments/PaymentsScreen.jsx";
@@ -26,6 +27,7 @@ const SCREENS = {
   admin: UsersScreen,
   audit: AuditLogScreen,
   reversals: ReversalsScreen,
+  retention: RetentionScreen,
 };
 
 export default function App() {
