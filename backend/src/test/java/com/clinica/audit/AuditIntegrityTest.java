@@ -133,6 +133,38 @@ class AuditIntegrityTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Admin exports a checkpoint; the owner then deletes the newest rows, including the one it names, and moves the recorded end of the chain back",
+            expected = "The plain check still passes (its known limit); the check against the checkpoint fails and names the missing row; valid again once restored")
+    void rowsRemovedFromTheEndAreFoundWithACheckpoint() throws Exception {
+        someAuditRows();
+        String checkpoint = post(admin, "/api/admin/audit-logs/checkpoint", null).andReturn().getResponse().getContentAsString();
+        long named = json.readTree(checkpoint).get("rowId").asLong();
+        assertThat(body(post(admin, "/api/admin/audit-logs/verify", checkpoint)).get("valid").asBoolean()).isTrue();
+        try (SingleConnectionDataSource owner = new SingleConnectionDataSource(url, ownerUser, ownerPassword, true)) {
+            JdbcTemplate asOwner = new JdbcTemplate(owner);
+            String head = asOwner.queryForObject("SELECT last_hash FROM audit_chain_head", String.class);
+            asOwner.execute("CREATE TEMPORARY TABLE audit_saved AS SELECT * FROM audit_log WHERE id >= " + named);
+            long lastKept = asOwner.queryForObject("SELECT MAX(id) FROM audit_log WHERE id < ?", Long.class, named);
+            asOwner.execute("DROP TRIGGER audit_log_no_delete");
+            try {
+                asOwner.update("DELETE FROM audit_log WHERE id >= ?", named);
+                asOwner.update("UPDATE audit_chain_head SET last_hash = (SELECT row_hash FROM audit_log WHERE id = ?)", lastKept);
+                assertThat(chainIsValid()).as("known limit: without a checkpoint this is not seen").isTrue();
+                JsonNode verdict = body(post(admin, "/api/admin/audit-logs/verify", checkpoint));
+                assertThat(verdict.get("valid").asBoolean()).isFalse();
+                assertThat(verdict.get("firstBrokenId").asLong()).isEqualTo(named);
+            } finally {
+                asOwner.update("DELETE FROM audit_log WHERE id > ?", lastKept);
+                asOwner.execute("INSERT INTO audit_log SELECT * FROM audit_saved");
+                asOwner.update("UPDATE audit_chain_head SET last_hash = ?", head);
+                asOwner.execute(DELETE_TRIGGER);
+                asOwner.execute("DROP TEMPORARY TABLE audit_saved");
+            }
+        }
+        assertThat(body(post(admin, "/api/admin/audit-logs/verify", checkpoint)).get("valid").asBoolean()).as("restored").isTrue();
+    }
+
+    @Test
     @Evidence(input = "40 patient list requests sent by 8 threads at once",
             expected = "All answer 200, exactly 40 audit rows are added and the chain is valid")
     void simultaneousRequestsDoNotForkTheChain() throws Exception {

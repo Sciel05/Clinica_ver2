@@ -3,6 +3,7 @@ package com.clinica.repository.audit;
 import com.clinica.model.audit.AuditLog;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
@@ -15,6 +16,9 @@ public interface AuditLogRepository extends Repository<AuditLog, Long> {
     AuditLog save(AuditLog entry);
 
     long count();
+
+    /** The newest row. */
+    Optional<AuditLog> findTopByOrderByIdDesc();
 
     @Query("""
             select a from AuditLog a

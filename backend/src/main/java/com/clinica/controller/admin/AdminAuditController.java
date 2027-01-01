@@ -1,13 +1,19 @@
 package com.clinica.controller.admin;
 
+import com.clinica.dto.admin.AuditCheckpoint;
 import com.clinica.dto.admin.AuditPageResponse;
 import com.clinica.dto.admin.ChainVerificationResponse;
 import com.clinica.security.AuthUser;
+import com.clinica.service.audit.Actor;
 import com.clinica.service.audit.AuditAdminService;
+import com.clinica.service.audit.AuditService;
+import jakarta.validation.Valid;
 import java.time.Instant;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,8 +25,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminAuditController {
 
     private final AuditAdminService service;
+    private final AuditService audit;
 
-    public AdminAuditController(AuditAdminService service) {
+    public AdminAuditController(AuditAdminService service, AuditService audit) {
+        this.audit = audit;
         this.service = service;
     }
 
@@ -37,6 +45,19 @@ public class AdminAuditController {
 
     @GetMapping("/verify")
     public ChainVerificationResponse verify(@AuthenticationPrincipal AuthUser caller) {
-        return service.verify(caller);
+        return service.verify(caller, null);
+    }
+
+    /** The same check, also against a checkpoint the admin kept outside the system. */
+    @PostMapping("/verify")
+    public ChainVerificationResponse verifyAgainst(@AuthenticationPrincipal AuthUser caller,
+                                                   @Valid @RequestBody AuditCheckpoint checkpoint) {
+        return service.verify(caller, checkpoint);
+    }
+
+    /** A POST because it writes an audit row. */
+    @PostMapping("/checkpoint")
+    public AuditCheckpoint checkpoint(@AuthenticationPrincipal AuthUser caller) {
+        return audit.exportCheckpoint(Actor.of(caller));
     }
 }

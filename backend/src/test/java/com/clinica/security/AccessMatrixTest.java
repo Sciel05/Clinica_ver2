@@ -74,6 +74,8 @@ class AccessMatrixTest extends IntegrationTestBase {
         EXPECTED.put("GET /api/admin/doctor-options", ADMIN_ONLY);
         EXPECTED.put("GET /api/admin/audit-logs", ADMIN_ONLY);
         EXPECTED.put("GET /api/admin/audit-logs/verify", ADMIN_ONLY);
+        EXPECTED.put("POST /api/admin/audit-logs/verify", ADMIN_ONLY);
+        EXPECTED.put("POST /api/admin/audit-logs/checkpoint", ADMIN_ONLY);
 
         EXPECTED.put("GET /api/patients", FRONT_DESK_OR_DOCTOR);
         EXPECTED.put("GET /api/patients/{id}", FRONT_DESK_OR_DOCTOR);

@@ -1,5 +1,7 @@
 package com.clinica.service.audit;
 
+import com.clinica.dto.admin.AuditCheckpoint;
+import com.clinica.exception.InvalidRecordDataException;
 import com.clinica.model.audit.AuditChainHead;
 import com.clinica.model.audit.AuditLog;
 import com.clinica.model.audit.AuditOutcome;
@@ -36,8 +38,11 @@ public class AuditService {
     private final AuditChainHeadRepository chainHead;
     private final JsonMapper json;
     private final Clock clock;
+    private final AuditMac mac;
 
-    public AuditService(AuditLogRepository auditLogs, AuditChainHeadRepository chainHead, JsonMapper json, Clock clock) {
+    public AuditService(AuditLogRepository auditLogs, AuditChainHeadRepository chainHead, JsonMapper json, Clock clock,
+                        AuditMac mac) {
+        this.mac = mac;
         this.auditLogs = auditLogs;
         this.chainHead = chainHead;
         this.json = json;
@@ -69,12 +74,57 @@ public class AuditService {
         String detailsJson = details == null || details.isEmpty() ? null : canonicalJson(details);
         String sessionRef = sessionId == null ? null : sha256Hex(sessionId); // never the raw session id
 
-        String rowHash = rowHash(prevHash, occurredAt, actor.id(), actor.username(), actor.role(), action, targetType,
-                targetId, outcome, detailsJson, ip, sessionRef);
+        String rowHash = mac.hex(hashInput(prevHash, occurredAt, actor.id(), actor.username(), actor.role(), action, targetType,
+                targetId, outcome, detailsJson, ip, sessionRef));
 
         auditLogs.save(new AuditLog(occurredAt, actor.id(), actor.username(), actor.role(), action, targetType,
                 targetId, outcome, detailsJson, ip, sessionRef, prevHash, rowHash));
         head.setLastHash(rowHash);
+    }
+
+    enum RowState { KEYED, UNKEYED, BROKEN }
+
+    /** KEYED: matches the HMAC. UNKEYED: matches the plain SHA-256 used before, which anyone can compute. */
+    RowState check(AuditLog row) {
+        String input = hashInput(row.getPrevHash(), row.getOccurredAt(), row.getActorUserId(), row.getActorUsername(),
+                row.getActorRole(), row.getAction(), row.getTargetType(), row.getTargetId(), row.getOutcome(),
+                canonicalize(row.getDetails()), row.getIpAddress(), row.getSessionRef());
+        if (mac.hex(input).equals(row.getRowHash())) return RowState.KEYED;
+        return sha256Hex(input).equals(row.getRowHash()) ? RowState.UNKEYED : RowState.BROKEN;
+    }
+
+    /**
+     * Rows written before the key existed stay as they are: the first keyed row's hash covers the last of them, so
+     * from then on they cannot change unnoticed. It does not prove they were untouched before that moment.
+     */
+    @Transactional
+    public void sealUnkeyedRows() {
+        chainHead.lockHead();
+        auditLogs.findTopByOrderByIdDesc().filter(last -> check(last) == RowState.UNKEYED).ifPresent(last ->
+                record("AUDIT_KEY_STARTED", AuditOutcome.SUCCESS, Actor.ANONYMOUS, null, null,
+                        Map.of("lastUnkeyedId", last.getId()), null, null));
+    }
+
+    /** The newest row, sealed. Its own audit entry comes after it. */
+    @Transactional
+    public AuditCheckpoint exportCheckpoint(Actor actor) {
+        chainHead.lockHead();
+        AuditLog last = auditLogs.findTopByOrderByIdDesc()
+                .orElseThrow(() -> new InvalidRecordDataException("The audit log is empty."));
+        Instant takenAt = Instant.now(clock).truncatedTo(ChronoUnit.MILLIS);
+        AuditCheckpoint checkpoint = new AuditCheckpoint(last.getId(), last.getRowHash(), takenAt,
+                seal(last.getId(), last.getRowHash(), takenAt));
+        record("AUDIT_CHECKPOINT_EXPORTED", AuditOutcome.SUCCESS, actor, null, null, Map.of("rowId", last.getId()));
+        return checkpoint;
+    }
+
+    boolean sealIsGenuine(AuditCheckpoint c) {
+        return seal(c.rowId(), c.rowHash(), c.takenAt()).equals(c.seal());
+    }
+
+    /** The first word keeps a seal from ever being a valid row hash, whose input starts with 64 hex digits. */
+    private String seal(Long rowId, String rowHash, Instant takenAt) {
+        return mac.hex(String.join(String.valueOf(SEPARATOR), "checkpoint", rowId.toString(), rowHash, takenAt.toString()));
     }
 
     /** Sorted keys, no whitespace: the same text goes into the hash and into the JSON column. */
@@ -94,8 +144,8 @@ public class AuditService {
         return json.writeValueAsString(json.readValue(storedDetails, TreeMap.class));
     }
 
-    /** SHA-256(prev_hash || canonical row fields), the chain link of docs/SECURITY_SPEC.md 7.5. */
-    static String rowHash(String prevHash, Instant occurredAt, Long actorUserId, String actorUsername, String actorRole,
+    /** prev_hash and the canonical row fields: what a row's hash is computed over (docs/SECURITY_SPEC.md 7.5). */
+    static String hashInput(String prevHash, Instant occurredAt, Long actorUserId, String actorUsername, String actorRole,
                           String action, String targetType, String targetId, AuditOutcome outcome, String detailsJson,
                           String ip, String sessionRef) {
         String[] parts = {prevHash, occurredAt.toString(), actorUserId == null ? null : actorUserId.toString(),
@@ -104,7 +154,7 @@ public class AuditService {
         for (String part : parts) {
             joined.append(part == null ? "" : part).append(SEPARATOR);
         }
-        return sha256Hex(joined.toString());
+        return joined.toString();
     }
 
     static String sha256Hex(String text) {

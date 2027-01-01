@@ -163,6 +163,7 @@ class AuditCompletenessTest extends IntegrationTestBase {
         expect("mfa reset", () -> post(admin, "/api/admin/users/" + moverId + "/reset-mfa", null),
                 row("MFA_RESET_BY_ADMIN", "SUCCESS", "admin1", "USER", moverId));
         expect("log viewed", () -> get(admin, "/api/admin/audit-logs?size=5"), row("AUDIT_LOG_VIEWED", "SUCCESS", "admin1", null, null));
+        expect("checkpoint exported", () -> post(admin, "/api/admin/audit-logs/checkpoint", null), row("AUDIT_CHECKPOINT_EXPORTED", "SUCCESS", "admin1", null, null));
         expect("chain verified", () -> get(admin, "/api/admin/audit-logs/verify"), row("AUDIT_CHAIN_VERIFIED", "SUCCESS", "admin1", null, null));
 
         // ---- patients

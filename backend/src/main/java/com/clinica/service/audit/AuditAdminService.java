@@ -1,5 +1,6 @@
 package com.clinica.service.audit;
 
+import com.clinica.dto.admin.AuditCheckpoint;
 import com.clinica.dto.admin.AuditLogResponse;
 import com.clinica.dto.admin.AuditPageResponse;
 import com.clinica.dto.admin.ChainVerificationResponse;
@@ -70,16 +71,20 @@ public class AuditAdminService {
 
     /**
      * Recomputes every row's hash and link from the first row, and checks the last hash against the chain head.
+     * Rows from before hashes were keyed are accepted only ahead of the first keyed one. With a checkpoint, the row it
+     * names must still exist with the same hash, which also catches a removed end or a rebuilt log.
      * Reads run on one snapshot (the head is read first) so rows appended meanwhile do not look like tampering.
      */
     @Transactional
-    public ChainVerificationResponse verify(AuthUser caller) {
+    public ChainVerificationResponse verify(AuthUser caller, AuditCheckpoint checkpoint) {
         AuditChainHead current = head.findById(1).orElseThrow(() -> new IllegalStateException("audit_chain_head is missing"));
         String expectedHead = current.getLastHash();
 
         String previous = GENESIS_HASH;
         long checked = 0;
         long lastId = 0;
+        long unkeyed = 0;
+        String hashAtCheckpoint = null;
         Long brokenId = null;
         String reason = null;
 
@@ -96,16 +101,16 @@ public class AuditAdminService {
                     reason = "A row is missing or was altered: its link to the previous row does not match.";
                     break scan;
                 }
-                String expected = AuditService.rowHash(row.getPrevHash(), row.getOccurredAt(), row.getActorUserId(),
-                        row.getActorUsername(), row.getActorRole(), row.getAction(), row.getTargetType(),
-                        row.getTargetId(), row.getOutcome(), audit.canonicalize(row.getDetails()), row.getIpAddress(),
-                        row.getSessionRef());
-                if (!expected.equals(row.getRowHash())) {
+                AuditService.RowState state = audit.check(row);
+                if (state == AuditService.RowState.UNKEYED && unkeyed == checked) {
+                    unkeyed++; // only older rows came before it
+                } else if (state != AuditService.RowState.KEYED) {
                     brokenId = row.getId();
-                    reason = "The contents of this row do not match its hash.";
+                    reason = "The contents of this row do not match its keyed hash (or the audit key was changed).";
                     break scan;
                 }
                 previous = row.getRowHash();
+                if (checkpoint != null && row.getId().equals(checkpoint.rowId())) hashAtCheckpoint = previous;
                 checked++;
             }
         }
@@ -114,10 +119,24 @@ public class AuditAdminService {
             reason = "The newest rows are missing: the last row does not match the recorded end of the chain.";
         }
 
-        ChainVerificationResponse result = new ChainVerificationResponse(reason == null, checked, brokenId, reason);
+        if (reason == null && checked > 0 && unkeyed == checked) {
+            reason = "No row carries a keyed hash, so the whole log could have been rewritten.";
+        }
+        if (reason == null && checkpoint != null) {
+            if (!audit.sealIsGenuine(checkpoint)) {
+                reason = "This checkpoint file was altered, or was not made by this system.";
+            } else if (!checkpoint.rowHash().equals(hashAtCheckpoint)) {
+                brokenId = checkpoint.rowId();
+                reason = "The log no longer contains the row saved in this checkpoint: rows were removed or rewritten.";
+            }
+        }
+
+        ChainVerificationResponse result = new ChainVerificationResponse(reason == null, checked, unkeyed,
+                checkpoint == null ? null : checkpoint.rowId(), brokenId, reason);
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("valid", result.valid());
         details.put("checked", checked);
+        if (checkpoint != null) details.put("checkpointRowId", checkpoint.rowId());
         if (brokenId != null) details.put("firstBrokenId", brokenId);
         audit.record("AUDIT_CHAIN_VERIFIED", result.valid() ? AuditOutcome.SUCCESS : AuditOutcome.FAILURE,
                 Actor.of(caller), null, null, details);
