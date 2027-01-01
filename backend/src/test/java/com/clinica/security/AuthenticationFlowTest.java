@@ -7,6 +7,8 @@ import com.clinica.model.user.Role;
 import com.clinica.model.user.User;
 import com.clinica.service.auth.MfaCrypto;
 import com.clinica.service.auth.TotpService;
+import com.clinica.support.Evidence;
+import com.clinica.support.EvidenceExtension;
 import com.clinica.support.IntegrationTestBase;
 import com.clinica.support.TestTotp;
 import java.nio.charset.StandardCharsets;
@@ -26,7 +28,7 @@ import tools.jackson.databind.JsonNode;
 /**
  * docs/SECURITY_SPEC.md 12, tests 4, 6 and 7: the real sign-in flow with real sessions, with a clock the test moves
  * (lockout minutes, TOTP steps and the 8 hour limit take no waiting). Idle expiry is the servlet container's job
- * and cannot be seen through MockMvc; it is listed as not covered.
+ * and cannot be seen through MockMvc; IdleTimeoutTest covers it on a running server.
  */
 class AuthenticationFlowTest extends IntegrationTestBase {
 
@@ -87,6 +89,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     // ---- 12.4 authentication ----------------------------------------------------------------------------------
 
     @Test
+    @Evidence(input = "Six wrong passwords each for a real, an unknown and a disabled username",
+            expected = "The three get identical status, message and Retry-After at every attempt; the first reply says 4 attempts left")
     void unknownWrongPasswordAndDisabledAccountsGetTheSameResponses() throws Exception {
         enrolled("wrongpw");
         User disabled = enrolled("disabled1");
@@ -110,6 +114,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "New account calls clinic data, profile and authenticator endpoints before finishing password change and authenticator setup",
+            expected = "401 for data and profile and 400 for steps out of order; the enrolment code cannot be replayed; 200 and a new session id only after every step")
     void theFirstSignInCannotBeSkippedByCallingOtherEndpoints() throws Exception {
         User fresh = newUser("firstlogin", Role.RECEPTIONIST, null);
         fresh.setMustChangePassword(true);
@@ -149,6 +155,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Authenticator codes from 2 steps early, 2 late, 1 early and 1 late (30 s steps)",
+            expected = "401 for two steps, 200 for one step")
     void totpAcceptsOneStepOfDriftAndRejectsTwo() throws Exception {
         for (int offset : new int[]{-2, 2}) {
             User user = enrolled("drift" + (offset < 0 ? "m" : "p") + Math.abs(offset));
@@ -163,6 +171,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "The same authenticator code used in two sign-ins",
+            expected = "200 the first time, 401 the second")
     void aTotpCodeCannotBeUsedTwice() throws Exception {
         User user = enrolled("replay1");
         String used = code(0);
@@ -174,6 +184,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     // ---- 12.6 lockout ---------------------------------------------------------------------------------------
 
     @Test
+    @Evidence(input = "3 wrong passwords then 2 wrong codes, then the right password at 14:59 and at 15:00",
+            expected = "Not locked after 4, locked after 5 with Retry-After 900; 401 at 14:59 and 200 at 15:00")
     void theFifthFailureWhetherPasswordOrCodeLocksForFifteenMinutes() throws Exception {
         User user = enrolled("lockme");
         for (int i = 0; i < 3; i++) {
@@ -196,6 +208,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "4 wrong passwords, a full sign-in, then 4 more wrong passwords",
+            expected = "Counter goes from 4 to 0 after the sign-in and the account is not locked")
     void aSuccessfulSignInResetsTheCounter() throws Exception {
         User user = enrolled("resetme");
         for (int i = 0; i < 4; i++) login("resetme", "wrong-password-" + i, null);
@@ -207,6 +221,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "5 wrong passwords, then an admin unlock, then the right password",
+            expected = "401 while locked, 200 for the unlock, 200 for the sign-in")
     void anAdminCanUnlockAnAccount() throws Exception {
         User user = enrolled("unlockme");
         for (int i = 0; i < 5; i++) login("unlockme", "wrong-password-" + i, null);
@@ -218,6 +234,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     // ---- 12.7 sessions --------------------------------------------------------------------------------------
 
     @Test
+    @Evidence(input = "Sign in, log out, then reuse the old session",
+            expected = "204 for logout, 401 for the old session, and the logout is audited")
     void logoutEndsTheSessionOnTheServer() throws Exception {
         MockHttpSession session = signIn(enrolled("bye1"));
         assertThat(meStatus(session)).isEqualTo(200);
@@ -227,6 +245,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "GET /api/auth/me in a session with a 900 s idle limit",
+            expected = "X-Session-Expires-At about 900 s ahead, Cache-Control no-store and an absolute expiry")
     void everySignedInResponseTellsTheBrowserWhenTheIdleWindowEnds() throws Exception {
         MockHttpSession session = signIn(enrolled("hdr1"));
         session.setMaxInactiveInterval(900); // what the container applies (server.servlet.session.timeout=15m); a mock defaults to never
@@ -239,6 +259,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Keepalive and login without the CSRF token, and keepalive with it",
+            expected = "403 without the token, 204 with it")
     void aStateChangingRequestWithoutTheCsrfTokenIsRefused() throws Exception {
         MockHttpSession session = signIn(enrolled("csrf1"));
         assertThat(status(send(HttpMethod.POST, "/api/auth/keepalive", null, session, false))).isEqualTo(403);
@@ -247,6 +269,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "A session used every hour, then at 7 h 59 min and 8 h 01 min after sign-in (test clock)",
+            expected = "200 up to 7 h 59 min, 401 at 8 h 01 min, and the timeout is audited")
     void aSessionEndsEightHoursAfterSignInNoMatterHowActiveItIs() throws Exception {
         MockHttpSession session = signIn(enrolled("longday"));
         for (int hour = 1; hour <= 7; hour++) {
@@ -261,6 +285,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "The same user signs in twice",
+            expected = "The second session gets 200 and the first gets 401")
     void aNewSignInEndsTheOlderSessionOfTheSameUser() throws Exception {
         User user = enrolled("onlyone");
         MockHttpSession first = signIn(user);
@@ -271,6 +297,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Admin disables a user who is signed in",
+            expected = "The user's next request gets 401")
     void roleChangesAndDisablingEndTheSessionAtOnce() throws Exception {
         User user = enrolled("kickme");
         MockHttpSession session = signIn(user);
@@ -282,6 +310,8 @@ class AuthenticationFlowTest extends IntegrationTestBase {
     // ---- measurement for the paper -----------------------------------------------------------------------------
 
     @Test
+    @Evidence(input = "15 correct password checks with BCrypt cost 12, after one warm-up",
+            expected = "Median under 2000 ms; median and p95 reported")
     void bcryptCostTwelveLoginLatency() throws Exception {
         enrolled("latency1");
         List<Long> millis = new ArrayList<>();
@@ -294,7 +324,9 @@ class AuthenticationFlowTest extends IntegrationTestBase {
         Collections.sort(millis);
         long median = millis.get(millis.size() / 2);
         long p95 = millis.get((int) Math.ceil(millis.size() * 0.95) - 1);
-        System.out.printf("LOGIN LATENCY (password step, BCrypt cost 12, %d runs): median %d ms, p95 %d ms%n", millis.size(), median, p95);
+        String report = "password step, BCrypt cost 12, %d runs: median %d ms, p95 %d ms".formatted(millis.size(), median, p95);
+        System.out.println("LOGIN LATENCY: " + report);
+        EvidenceExtension.observed(report);
         assertThat(median).as("a login should not take seconds").isLessThan(2000);
         assertThat(new MfaCrypto("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")).isNotNull();
     }

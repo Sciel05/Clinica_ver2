@@ -8,6 +8,8 @@ import com.clinica.model.user.User;
 import com.clinica.support.IntegrationTestBase;
 import com.clinica.support.TestTotp;
 import com.clinica.service.auth.TotpService;
+import com.clinica.support.Evidence;
+import com.clinica.support.EvidenceExtension;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -26,7 +28,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 /**
  * docs/SECURITY_SPEC.md 12, test 8: for each action in the event catalog, one real request writes exactly the
  * expected audit rows, with the right actor, target and outcome. Prints the completeness percentage.
- * (SESSION_IDLE_TIMEOUT is raised by the servlet container and is not reachable through MockMvc.)
+ * (SESSION_IDLE_TIMEOUT is raised by the servlet container and is checked by IdleTimeoutTest.)
  */
 class AuditCompletenessTest extends IntegrationTestBase {
 
@@ -84,6 +86,8 @@ class AuditCompletenessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "One real request for each of 42 scenarios covering sign-in, lockout, refusals, administration, patients, doctors, appointments and payments",
+            expected = "Each scenario writes exactly the expected audit rows with the right action, outcome, actor and target")
     void everyEventInTheCatalogIsRecordedExactlyOnce() throws Exception {
         User aud = enrolled("aud1");
         String audId = String.valueOf(aud.getId());
@@ -220,6 +224,7 @@ class AuditCompletenessTest extends IntegrationTestBase {
         double completeness = 100.0 * (scenarios - problems.size()) / scenarios;
         System.out.printf("AUDIT COMPLETENESS: %d of %d scenarios wrote exactly the expected rows (%.1f%%)%n",
                 scenarios - problems.size(), scenarios, completeness);
+        EvidenceExtension.observed(String.format("%d of %d scenarios (%.1f%%)", scenarios - problems.size(), scenarios, completeness));
         assertThat(problems).as("audit rows that were missing, extra or wrong").isEmpty();
         assertThat(AppointmentStatus.PAID).isNotNull();
     }

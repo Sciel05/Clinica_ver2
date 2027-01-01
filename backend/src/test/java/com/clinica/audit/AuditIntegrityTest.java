@@ -7,6 +7,7 @@ import com.clinica.model.user.Role;
 import com.clinica.support.IntegrationTestBase;
 import com.clinica.support.TestTotp;
 import com.clinica.service.auth.TotpService;
+import com.clinica.support.Evidence;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -56,6 +57,8 @@ class AuditIntegrityTest extends IntegrationTestBase {
     // ---- the four controls --------------------------------------------------------------------------------------
 
     @Test
+    @Evidence(input = "UPDATE, DELETE and DROP on audit_log as clinica_app",
+            expected = "MySQL denies all three commands and the rows remain")
     void theApplicationAccountCanOnlyAppendToTheAuditLog() throws Exception {
         someAuditRows();
         assertThatThrownBy(() -> jdbc.update("UPDATE audit_log SET outcome = 'SUCCESS'")).isInstanceOf(DataAccessException.class)
@@ -68,6 +71,8 @@ class AuditIntegrityTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "UPDATE and DELETE on audit_log as clinica_owner with the triggers in place",
+            expected = "Both are refused with 'append-only'")
     void evenTheSchemaOwnerIsStoppedByTheTriggers() throws Exception {
         someAuditRows();
         try (SingleConnectionDataSource owner = new SingleConnectionDataSource(url, ownerUser, ownerPassword, true)) {
@@ -78,6 +83,8 @@ class AuditIntegrityTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Owner drops the update trigger and changes the actor of one audit row; admin runs the chain check",
+            expected = "Check reports the log invalid and names the edited row; valid again once restored")
     void anEditedRowIsFoundByTheChainCheckAndNamed() throws Exception {
         someAuditRows();
         assertThat(chainIsValid()).as("untouched log").isTrue();
@@ -101,6 +108,8 @@ class AuditIntegrityTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Owner drops the delete trigger and deletes the newest audit row; admin runs the chain check",
+            expected = "Check reports the log invalid because a row is missing; valid again once restored")
     void aDeletedNewestRowIsFoundToo() throws Exception {
         someAuditRows();
         assertThat(chainIsValid()).isTrue();
@@ -124,6 +133,8 @@ class AuditIntegrityTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "40 patient list requests sent by 8 threads at once",
+            expected = "All answer 200, exactly 40 audit rows are added and the chain is valid")
     void simultaneousRequestsDoNotForkTheChain() throws Exception {
         long before = auditCount("PATIENT_LIST_VIEWED");
         var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
@@ -145,6 +156,8 @@ class AuditIntegrityTest extends IntegrationTestBase {
     // ---- 12.10: no secrets in logs ------------------------------------------------------------------------------
 
     @Test
+    @Evidence(input = "A failed and a successful sign-in, a history entry and a medical background containing known secret text",
+            expected = "The application log has none of the long secrets, no audit row has the passwords, code, authenticator secret or clinical text, and session ids are stored only as SHA-256")
     void passwordsCodesSessionIdsAndClinicalTextNeverReachTheLogsOrTheAuditRows(CapturedOutput output) throws Exception {
         byte[] secret = "12345678901234567890".getBytes(StandardCharsets.US_ASCII);
         newEnrolledUser("quiet1", Role.RECEPTIONIST, secret);

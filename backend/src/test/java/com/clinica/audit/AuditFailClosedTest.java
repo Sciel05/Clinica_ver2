@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 
 import com.clinica.service.audit.AuditService;
+import com.clinica.support.Evidence;
 import com.clinica.support.IntegrationTestBase;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,8 @@ class AuditFailClosedTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Receptionist creates a patient while the audit write is made to fail",
+            expected = "500 and the patient is not saved")
     void aChangeIsRolledBackWhenItsAuditRowFails() throws Exception {
         long patientsBefore = patients.count();
         doThrow(new IllegalStateException("audit store down")).when(audit)
@@ -37,6 +40,8 @@ class AuditFailClosedTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Receptionist lists patients while the audit write is made to fail",
+            expected = "500 and no patient data in the response")
     void aReadReturnsNoDataWhenItsAuditRowFails() throws Exception {
         doThrow(new IllegalStateException("audit store down")).when(audit)
                 .record(eq("PATIENT_LIST_VIEWED"), any(), any(), any(), any(), any());
@@ -48,6 +53,8 @@ class AuditFailClosedTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Admin disables an account while the audit write is made to fail",
+            expected = "500 and the account stays enabled")
     void anAdminChangeIsRolledBackToo() throws Exception {
         doThrow(new IllegalStateException("audit store down")).when(audit)
                 .record(eq("USER_DISABLED"), any(), any(), any(), any(), any());

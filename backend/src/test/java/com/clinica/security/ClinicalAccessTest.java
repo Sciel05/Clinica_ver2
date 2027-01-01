@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.clinica.model.appointment.AppointmentStatus;
 import com.clinica.model.user.Role;
 import com.clinica.model.user.User;
+import com.clinica.support.Evidence;
 import com.clinica.support.IntegrationTestBase;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     // ---- field filtering ----------------------------------------------------------------------------------
 
     @Test
+    @Evidence(input = "Receptionist reads patient lists, a patient with history, and appointments",
+            expected = "No response contains medicalHistory or its text")
     void frontDeskNeverReceivesMedicalHistory() throws Exception {
         patient1.addHistoryEntry("Medical Background: hypertension");
         patient1.addHistoryEntry(NOTE);
@@ -33,6 +36,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Doctor created with a salary field; receptionist and doctor read doctors, appointments and patients",
+            expected = "No response contains salary and the doctors table has no salary column")
     void noResponseAnywhereContainsSalary() throws Exception {
         String request = "{\"name\":\"Dr. New\",\"age\":40,\"contact\":\"0917\",\"salary\":99999,\"schedules\":"
                 + "[{\"dayOfWeek\":\"MONDAY\",\"startTime\":\"08:00\",\"endTime\":\"12:00\"}]}";
@@ -49,6 +54,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Receptionist sends medicalBackground when creating and when updating a patient",
+            expected = "400 for both")
     void frontDeskCannotWriteAMedicalBackground() throws Exception {
         String create = "{\"name\":\"Back Ground\",\"age\":5,\"contact\":\"0919\",\"medicalBackground\":\"diabetes\"}";
         assertThat(status(post(rita, "/api/patients", create))).isEqualTo(400);
@@ -57,6 +64,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Receptionist books a visit with the reason 'persistent cough'",
+            expected = "201, medical history stays empty, and the doctor sees the reason in the appointment list")
     void bookingNeverWritesToTheMedicalHistoryAndDoctorsSeeTheVisitReason() throws Exception {
         String date = LocalDate.now().plusDays(2).toString();
         String booking = "{\"patientId\":%d,\"doctorId\":%d,\"appointmentDate\":\"%s\",\"startTime\":\"10:00\",\"ailment\":\"persistent cough\",\"paymentMethod\":\"CASH\"}"
@@ -70,12 +79,16 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Doctor completes their own appointment",
+            expected = "200 and medical history stays empty")
     void completingAnAppointmentNeverWritesToTheMedicalHistoryEither() throws Exception {
         assertThat(status(call(docA, HttpMethod.PATCH, "/api/appointments/" + apptA1.getId() + "/complete", null))).isEqualTo(200);
         assertThat(body(get(docA, "/api/patients/" + patient1.getId())).get("medicalHistory")).isEmpty();
     }
 
     @Test
+    @Evidence(input = "Archive a patient, list, book, then restore",
+            expected = "Only in the archived list, booking gets 400, and back in the default list after restore")
     void archivedPatientsLeaveTheDefaultListAndCannotBeBooked() throws Exception {
         assertThat(status(call(rita, HttpMethod.PATCH, "/api/patients/" + patient3.getId() + "/archive", null))).isEqualTo(200);
         assertThat(get(rita, "/api/patients").andReturn().getResponse().getContentAsString()).doesNotContain("Pam Torres");
@@ -88,6 +101,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "DELETE /api/patients/{id} as receptionist",
+            expected = "403 and the patient still exists")
     void thereIsNoWayToDeleteAPatient() throws Exception {
         assertThat(status(call(rita, HttpMethod.DELETE, "/api/patients/" + patient3.getId(), null))).isEqualTo(403);
         assertThat(patients.existsById(patient3.getId())).isTrue();
@@ -96,6 +111,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     // ---- the doctor-patient link ----------------------------------------------------------------------------
 
     @Test
+    @Evidence(input = "Doctor lists patients and opens the linked one",
+            expected = "Only the linked patient is listed, with medical history; 200 for the record")
     void doctorReadsALinkedPatientWithHistoryAndOnlyThat() throws Exception {
         JsonNode list = body(get(docA, "/api/patients"));
         assertThat(list).hasSize(1);
@@ -105,6 +122,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Doctor opens two unlinked patients and an id that does not exist",
+            expected = "403 for all three")
     void doctorIsDeniedAnUnlinkedOrUnknownPatient() throws Exception {
         assertThat(status(get(docA, "/api/patients/" + patient2.getId()))).isEqualTo(403);
         assertThat(status(get(docA, "/api/patients/" + patient3.getId()))).isEqualTo(403);
@@ -112,6 +131,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Doctor opens a patient whose only appointment with them is PAID",
+            expected = "200")
     void theLinkHoldsInAnyAppointmentStatus() throws Exception {
         apptA1.setStatus(AppointmentStatus.PAID);
         appointments.save(apptA1);
@@ -119,6 +140,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Doctor writes history and background for a linked and an unlinked patient, plus a blank and a 2001-character entry",
+            expected = "Saved for the linked patient, 403 for the unlinked one, 400 for the invalid entries; receptionist sees none of it")
     void doctorWritesHistoryAndBackgroundOnlyForLinkedPatients() throws Exception {
         String path = "/api/patients/" + patient1.getId();
         JsonNode appended = body(post(docA, path + "/history", "{\"entry\":\"" + NOTE + "\"}"));
@@ -136,6 +159,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Doctor lists appointments, completes another doctor's, then their own twice",
+            expected = "Only their own listed; 403, then 200, then 400")
     void doctorSeesAndCompletesOnlyTheirOwnAppointments() throws Exception {
         JsonNode own = body(get(docA, "/api/appointments"));
         assertThat(own).hasSize(1);
@@ -147,6 +172,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Doctor and receptionist complete a PAID appointment",
+            expected = "400 for both")
     void aPaidAppointmentCannotBeCompletedAgain() throws Exception {
         apptA1.setStatus(AppointmentStatus.PAID);
         appointments.save(apptA1);
@@ -156,16 +183,24 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Doctor record deleted directly in the database; the still enabled account reads patients and appointments",
+            expected = "403 for every request")
     void aDoctorAccountWithoutAValidLinkIsDeniedEverything() throws Exception {
-        // link removed (for example the doctor record was deleted)
-        docA.setDoctorId(null);
-        users.save(docA);
+        // The doctor record is deleted behind the application's back: the foreign key clears the link and leaves the
+        // account enabled. (Clearing the link directly is refused by the database, see DoctorAccountRuleTest.)
+        jdbc.update("DELETE FROM appointments WHERE doctor_id = ?", doctorA.getId());
+        jdbc.update("DELETE FROM doctors WHERE id = ?", doctorA.getId());
+        User unlinked = users.findById(docA.getId()).orElseThrow();
+        assertThat(unlinked.getDoctorId()).isNull();
+        assertThat(unlinked.isEnabled()).isTrue();
         for (String path : new String[]{"/api/patients", "/api/patients/" + patient1.getId(), "/api/appointments"}) {
             assertThat(status(get(docA, path))).as(path).isEqualTo(403);
         }
     }
 
     @Test
+    @Evidence(input = "Disabled doctor account reads patients and appointments",
+            expected = "403 for both")
     void aDisabledDoctorAccountIsDeniedEverything() throws Exception {
         docA.setEnabled(false);
         users.save(docA);
@@ -174,6 +209,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Receptionist deletes a doctor record that has an account",
+            expected = "204, the account is disabled and gets 403")
     void deletingADoctorRecordDisablesTheLinkedAccount() throws Exception {
         var spare = newDoctor("Dr. Spare", "09170000009");
         User spareAccount = newUser("docspare", Role.DOCTOR, spare.getId());
@@ -183,6 +220,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "Admin reads patients, a patient, doctors, appointments and payments",
+            expected = "403 for all five")
     void adminHasNoAccessToClinicalData() throws Exception {
         for (String path : new String[]{"/api/patients", "/api/patients/" + patient1.getId(), "/api/doctors", "/api/appointments", "/api/payments"}) {
             assertThat(status(get(admin, path))).as(path).isEqualTo(403);

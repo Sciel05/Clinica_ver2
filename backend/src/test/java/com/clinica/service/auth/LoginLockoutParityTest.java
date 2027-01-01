@@ -9,6 +9,8 @@ import com.clinica.model.user.Role;
 import com.clinica.model.user.User;
 import com.clinica.repository.user.UserRepository;
 import com.clinica.service.audit.AuditService;
+import com.clinica.support.Evidence;
+import com.clinica.support.EvidenceExtension;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -16,12 +18,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
+@ExtendWith(EvidenceExtension.class)
 class LoginLockoutParityTest {
 
     @Test
+    @Evidence(input = "Six wrong passwords each for a real and a made-up username (service only, database mocked)",
+            expected = "Identical replies; 4 attempts left after the first and locked for 15 minutes by the sixth")
     void aMadeUpUsernameGetsTheSameRepliesAsARealOne() {
         UserRepository users = mock(UserRepository.class);
         User real = new User();

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.clinica.model.user.Role;
 import com.clinica.model.user.User;
+import com.clinica.support.Evidence;
+import com.clinica.support.EvidenceExtension;
 import com.clinica.support.IntegrationTestBase;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -129,6 +131,8 @@ class AccessMatrixTest extends IntegrationTestBase {
     }
 
     @Test
+    @Evidence(input = "The endpoint list read from the controllers, compared with the access matrix",
+            expected = "Both lists are identical")
     void everyMappedEndpointHasAnExpectation() {
         Set<String> mapped = new TreeSet<>();
         mappedEndpoints().forEach(e -> mapped.add(e.key()));
@@ -142,11 +146,13 @@ class AccessMatrixTest extends IntegrationTestBase {
         RUN.incrementAndGet();
         Access access = EXPECTED.get(key);
         assertThat(access).as("a matrix row for " + key).isNotNull();
+        EvidenceExtension.describe(key + " as " + persona, expectedResult(access, persona));
         String method = key.substring(0, key.indexOf(' '));
         String pattern = key.substring(key.indexOf(' ') + 1);
 
         int status = status(call(userFor(persona), HttpMethod.valueOf(method), concretePath(pattern), bodyFor(method)));
 
+        EvidenceExtension.observed("status " + status);
         boolean blocked = status == 401 || status == 403;
         switch (access.kind()) {
             // Open to everyone: only a 403 would be wrong. A 401 from the service itself ("no sign-in in progress") is correct.
@@ -171,8 +177,18 @@ class AccessMatrixTest extends IntegrationTestBase {
     @ParameterizedTest(name = "unmapped path as {0}")
     @MethodSource("personas")
     void anythingNotListedIsDenied(Persona persona) throws Exception {
+        EvidenceExtension.describe("GET /api/not-a-real-endpoint as " + persona, persona == Persona.ANONYMOUS ? "401" : "403");
         int status = status(get(userFor(persona), "/api/not-a-real-endpoint"));
+        EvidenceExtension.observed("status " + status);
         assertThat(status).isEqualTo(persona == Persona.ANONYMOUS ? 401 : 403);
+    }
+
+    /** The rule the switch above asserts, in words. */
+    private static String expectedResult(Access access, Persona persona) {
+        if (access.kind() == Kind.PUBLIC) return "Not 403 (public endpoint)";
+        if (persona == Persona.ANONYMOUS) return "401";
+        boolean allowed = access.kind() == Kind.AUTHENTICATED || access.roles().contains(roleOf(persona));
+        return allowed ? "Allowed (neither 401 nor 403)" : "403";
     }
 
     static Stream<Persona> personas() {
