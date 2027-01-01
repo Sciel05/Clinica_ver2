@@ -44,7 +44,8 @@ or standard, and none of these ideas is new by itself.
 - **Problem:** one visit, even a cancelled one, opened a patient's record to that doctor for good.
 - **Change:** access needs a `SCHEDULED`, `COMPLETED` or `PAID` visit dated from 90 days ago to 7 days ahead. Every clinical audit entry names the visit that justified it. Outside the window the visit reason is hidden from the doctor too.
 - **Why:** RA 10173 Sec. 11(d) asks that processing be adequate and not excessive. Access with no end is hard to defend as either.
-- **The numbers are ours, not from a source.** 90 days is the group's decision. **7 days before a visit is also the group's decision (confirmed 1 January 2027):** we found no universal standard, 7 days is enough to prepare, and a shorter window follows least privilege. For comparison, athenahealth's user guide describes 15 days before and after an appointment for restricted records; that is one vendor's setting, not a standard. Both are settings (`clinica.access.days-after`, `clinica.access.days-before`). The playbook asks the evaluation to compare 7, 30 and 90 days; that has not been done.
+- **The numbers are ours, not from a source.** 90 days is the group's decision. **7 days before a visit is also the group's decision (confirmed 1 January 2027):** we found no universal standard, 7 days is enough to prepare, and a shorter window follows least privilege. For comparison, athenahealth's user guide describes 15 days before and after an appointment for restricted records; that is one vendor's setting, not a standard. Both are settings (`clinica.access.days-after`, `clinica.access.days-before`).
+- **Compared with 7 and 30 days** in a [simulation with made-up visits](ACCESS_WINDOW_SIMULATION.md), as the playbook asks. 90 days opens 77 to 87% fewer records than no limit. 7 and 30 days open fewer still, but block most follow-ups that nobody booked. 90 days falls right at a three-month follow-up, so a patient a few days late is blocked unless the visit is booked. A booked follow-up is never blocked.
 - **Limits:** a receptionist can still open access by booking a visit. It is recorded, not prevented. There is no emergency access: a doctor outside the window needs a new booking. A doctor cannot write a late note after 90 days.
 - **Tests:** `CareWindowTest` (both edges, for all three statuses, and with the clock moving).
 
@@ -102,7 +103,7 @@ or standard, and none of these ideas is new by itself.
 - **Separate migration step.** The playbook asks for schema changes to be separate from application startup. They still run at startup, as the owner account. The running application uses an account that cannot change tables, but the owner password is still in the application's environment.
 - **Unsent notes.** A note being typed is lost if the session ends. The playbook asks for a proposal first.
 - **Retention.** Nothing is deleted, and there is no retention period yet. RA 10173 Sec. 11(e) says data is kept only as long as necessary, so "keep everything" needs a limit decided by the clinic.
-- **Checkpoint reminders**, partial refunds, and the comparison of 7, 30 and 90 days.
+- **Checkpoint reminders** and partial refunds.
 
 ## Sources
 Cite a source in the paper only after reading it yourselves to the level you cite.
