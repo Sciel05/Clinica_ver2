@@ -38,7 +38,12 @@ classes, and in the API contract — this is what keeps both sides in sync.
 |---|---|---|
 | patient_id | BIGINT | PK part 1, FK -> patients(id) |
 | entry_order | INT | PK part 2 |
-| entry | TEXT | required |
+| entry | TEXT | required; a background starts with `Medical Background:` and the newest one is current |
+| author_user_id, author_doctor_id | BIGINT | who wrote it; null on entries from before this was recorded |
+| author_name | VARCHAR(100) | name at the time of writing |
+| recorded_at | DATETIME(3) | UTC |
+
+Append-only: the application account may only SELECT and INSERT.
 
 ## appointments
 | Column | Type | Notes |
@@ -48,21 +53,24 @@ classes, and in the API contract — this is what keeps both sides in sync.
 | doctor_id | BIGINT | FK -> doctors(id) |
 | appointment_date | DATE | required |
 | start_time | TIME | 30-minute slots |
-| status | VARCHAR(20) | SCHEDULED, COMPLETED, PAID |
+| status | VARCHAR(20) | SCHEDULED, COMPLETED, PAID, CANCELLED |
 | payment_method | VARCHAR(20) | optional (CASH, CARD, GCASH, INSURANCE) |
 | ailment | VARCHAR(255) | optional |
+| created_at | DATETIME(3) | UTC; null if booked before it was recorded |
+| cancelled_at, cancelled_by, cancel_reason | DATETIME(3), BIGINT, VARCHAR(255) | set only when CANCELLED (time and reason checked by `chk_appointments_cancelled`) |
+| active_slot | TINYINT | generated: 1, or null when CANCELLED |
 
-Unique per doctor+date+start_time, and per patient+date+start_time.
+Unique per doctor+date+start_time+active_slot, and per patient+date+start_time+active_slot: cancelled visits do not block a slot. Never deleted.
 
 ## payments
 | Column | Type | Notes |
 |---|---|---|
 | id | BIGINT | PK |
-| appointment_id | BIGINT | FK -> appointments(id), unique |
+| appointment_id | BIGINT | FK -> appointments(id); one active payment each |
 | amount | DECIMAL(10,2) | not negative (API requires greater than 0) |
 | method | VARCHAR(20) | CASH, CARD, GCASH, INSURANCE |
-| status | VARCHAR(10) | UNPAID, PAID |
-| paid_at | DATETIME | set when status = PAID, null while UNPAID |
+| status | VARCHAR(10) | UNPAID, PAID, VOID, REFUNDED |
+| paid_at | DATETIME | null only while UNPAID |
 | received_by | VARCHAR(100) | CASH only: staff who received the cash |
 | card_last4 | CHAR(4) | CARD only: last 4 digits of the card, never the full number |
 | approval_code | VARCHAR(100) | CARD: 1–12 letters/digits POS terminal receipt or gateway payment ID; INSURANCE: LOA reference |
@@ -70,11 +78,15 @@ Unique per doctor+date+start_time, and per patient+date+start_time.
 | installment_months | TINYINT | CARD with amount >= 10,000.00 only: 3, 6 or 12; NULL = straight payment. The bank pays the clinic in full, so the row is still one full PAID payment |
 | gateway_name | VARCHAR(30) | Online gateway identifier (e.g., 'PAYMONGO_SANDBOX'); NULL for manual payments |
 | gateway_reference | VARCHAR(100) | Online gateway reference identifier (e.g. PayMongo `pay_xxx` / `cs_xxx`) |
+| recorded_by | BIGINT | signed-in user who recorded it; null for the gateway or before it was recorded |
+| reversed_at, reversed_by, reversal_reason | DATETIME(3), BIGINT, VARCHAR(255) | set exactly when VOID or REFUNDED |
+| active_payment | TINYINT | generated: 1, or null when VOID or REFUNDED |
 
 Named CHECK constraints (the database copy of the Java validation):
 - `chk_payments_method`: method is CASH, CARD, GCASH, or INSURANCE.
-- `chk_payments_status`: status is UNPAID or PAID.
-- `chk_payments_paid_at`: PAID rows have paid_at; UNPAID rows don't.
+- `chk_payments_status`: status is UNPAID, PAID, VOID or REFUNDED.
+- `chk_payments_paid_at`: UNPAID rows have no paid_at; all others do.
+- `chk_payments_reversal`: VOID and REFUNDED rows have who, when and why; others don't.
 - `chk_payments_method_details`: each payment method and payment mode (manual vs gateway) has exactly its required detail columns filled in; the others are null.
 - `chk_payments_installment`: installment_months is NULL, or 3/6/12 on a CARD payment of at least 10,000.00.
 

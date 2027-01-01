@@ -19,7 +19,7 @@ All request/response bodies are JSON. Dates are `YYYY-MM-DD`, times are
 | GET | `/patients/{id}` | — | 200 + Patient | front desk: no medical history; doctor: linked patients only (403 otherwise), with history |
 | PUT | `/patients/{id}` | `{name, age, contact, [ailment], [insuranceProvider]}` | 200 + Patient | update patient details |
 | POST | `/patients/{id}/history` | `{entry}` | 201 + Patient | doctor only, linked patient; `entry` 1-2000 characters |
-| PUT | `/patients/{id}/medical-background` | `{background}` | 200 + Patient | doctor only, linked patient; blank clears it |
+| PUT | `/patients/{id}/medical-background` | `{background}` | 200 + Patient | doctor only, linked patient; 1-2000 characters. Adds an entry, earlier ones stay; 400 if it is already the current text |
 | PATCH | `/patients/{id}/archive` | — | 200 + Patient | front desk; replaces delete |
 | PATCH | `/patients/{id}/restore` | — | 200 + Patient | front desk |
 
@@ -27,8 +27,11 @@ All request/response bodies are JSON. Dates are `YYYY-MM-DD`, times are
 ```json
 { "id": 1, "name": "Jane Cruz", "age": 34, "contact": "0917...",
   "ailment": "Recurring migraines", "insuranceProvider": "Maxicare",
-  "medicalHistory": ["First visit: migraines started 2 weeks ago"] }
+  "medicalHistory": [ { "text": "Migraines started 2 weeks ago", "background": false, "current": true,
+    "author": "Dr. Reyes", "recordedAt": "2026-10-02T02:15:00.000Z" } ] }
 ```
+`medicalHistory` is sent to doctors only. `author` is `"Unknown"` and `recordedAt` is `null` for entries from before they were
+recorded. A `background` entry with `current: false` was corrected by a later one.
 
 ## Doctors
 
@@ -52,8 +55,8 @@ All request/response bodies are JSON. Dates are `YYYY-MM-DD`, times are
 | GET | `/appointments/availability?date={yyyy-mm-dd}` | — | 200 + DoctorAvailability[] | |
 | POST | `/appointments` | `{patientId, doctorId, appointmentDate, startTime, [ailment], [paymentMethod]}` | 201 + Appointment | 400 invalid, 409 slot taken |
 | GET | `/appointments` | — | 200 + Appointment[] | |
-| PATCH | `/appointments/{id}/complete` | — | 200 + Appointment | marks status as COMPLETED |
-| DELETE | `/appointments/{id}` | — | 204 | also deletes its payment, if any |
+| PATCH | `/appointments/{id}/complete` | — | 200 + Appointment | marks status as COMPLETED; 400 before the visit starts, or if completed, paid or cancelled |
+| PATCH | `/appointments/{id}/cancel` | `{reason}` | 200 + Appointment | front desk; the visit stays as CANCELLED; 409 while it is paid, 400 if already cancelled |
 
 **DoctorAvailability** shape (response of the availability endpoint):
 ```json
@@ -66,15 +69,18 @@ All request/response bodies are JSON. Dates are `YYYY-MM-DD`, times are
   "doctor": { "id": 1, "name": "Dr. Reyes" },
   "appointmentDate": "2026-10-02", "startTime": "09:00",
   "ailment": "Recurring migraines", "paymentMethod": "CASH",
-  "status": "SCHEDULED" }
+  "status": "SCHEDULED", "cancelReason": null, "cancelledAt": null }
 ```
+`status` is one of `SCHEDULED`, `COMPLETED`, `PAID`, `CANCELLED`. For a doctor, `ailment` is `null` while the visit is outside the
+access window (90 days after to 7 days before).
 
 ## Payments
 
 | Method | Endpoint | Body | Success | Notes |
 |---|---|---|---|---|
 | POST | `/appointments/{id}/payment` | `{amount, method, [receivedBy], [cardLast4], [approvalCode], [gcashReference], [installmentMonths]}` | 201 + Payment | manual payment recording; 404 no such appointment, 409 already paid, 400 invalid |
-| GET | `/payments` | — | 200 + Payment[] | list all payments |
+| POST | `/payments/{id}/reverse` | `{type, reason}` | 200 + Payment | `type` is `VOID` (mistake) or `REFUND` (money returned); the appointment goes back to COMPLETED; 409 if already reversed |
+| GET | `/payments` | — | 200 + Payment[] | list all payments, reversed ones included |
 | POST | `/appointments/{id}/paymongo-checkout` | — | 200 + `{checkoutUrl}` | creates hosted PayMongo Checkout Session |
 | POST | `/webhooks/paymongo` | PayMongo Event JSON | 200 | receives PayMongo webhook event (async/idempotent) |
 
@@ -83,10 +89,11 @@ All request/response bodies are JSON. Dates are `YYYY-MM-DD`, times are
 { "id": 1, "appointmentId": 1, "amount": 800.00, "method": "CASH",
   "status": "PAID", "paidAt": "2026-10-02T10:15:00",
   "receivedBy": "Ana", "cardLast4": null, "approvalCode": null, "gcashReference": null,
-  "installmentMonths": null, "gatewayName": null, "gatewayReference": null }
+  "installmentMonths": null, "gatewayName": null, "gatewayReference": null,
+  "recordedBy": "Ana Lim", "reversedAt": null, "reversedBy": null, "reversalReason": null }
 ```
 
-`method` is one of `CASH`, `CARD`, `GCASH`, `INSURANCE`. `status` is one of `UNPAID`, `PAID`;
+`method` is one of `CASH`, `CARD`, `GCASH`, `INSURANCE`. `status` is one of `UNPAID`, `PAID`, `VOID`, `REFUNDED`;
 recording a payment always sets `PAID` and `paidAt`.
 
 Method-specific fields. Each method requires its own fields; the fields of
@@ -112,13 +119,24 @@ Online Payments (PayMongo):
 
 Recording a payment fails with:
 - **404** if the appointment doesn't exist.
-- **409** if the appointment already has a payment.
+- **409** if the appointment already has an active payment.
 - **400** if `amount` is missing, not greater than 0, or has more than 8
   integer digits or 2 decimal places; if `method` is missing or not one of
   `CASH`, `CARD`, `GCASH`, `INSURANCE` (case-sensitive); if a method-specific field is
   missing, badly formatted, or belongs to another method; if
   `installmentMonths` is not a whole 3, 6 or 12, or is set for a non-CARD
   payment or an amount under 10000.00; or if the body is malformed JSON.
+
+## Audit log (admin)
+
+| Method | Endpoint | Body | Success | Notes |
+|---|---|---|---|---|
+| GET | `/admin/audit-logs/verify` | — | 200 + result | checks the whole chain |
+| POST | `/admin/audit-logs/checkpoint` | — | 200 + Checkpoint | newest row, to keep outside the system |
+| POST | `/admin/audit-logs/verify` | Checkpoint | 200 + result | also checks that the checkpoint's row is still there |
+
+**Checkpoint:** `{rowId, rowHash, takenAt, seal}`, sent back unchanged.
+**Result:** `{valid, checked, unkeyed, checkpointRowId, firstBrokenId, reason}`; `unkeyed` counts rows from before the audit key.
 
 ## Errors
 

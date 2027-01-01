@@ -73,14 +73,14 @@ ClinicSystem/
 2. **Patients** (`patients` and `patient_medical_history` tables):
    - Extends `Person` (`name`, `age`, `contact`).
    - Patient fields: `id`, `ailment`, `insurance_provider`.
-   - `patient_medical_history`: `patient_id` (FK), `entry_order`, `entry` (text history).
+   - `patient_medical_history`: `patient_id` (FK), `entry_order`, `entry`, author and time. Append-only.
 
 3. **Appointments** (`appointments` table):
-   - Fields: `id`, `patient_id` (FK), `doctor_id` (FK), `appointment_date`, `start_time` (30-minute intervals), `status` (`SCHEDULED`, `COMPLETED`, `PAID`), `payment_method`, `ailment`.
-   - Constraints: Unique per `(doctor_id, appointment_date, start_time)` and `(patient_id, appointment_date, start_time)`.
+   - Fields: `id`, `patient_id` (FK), `doctor_id` (FK), `appointment_date`, `start_time` (30-minute intervals), `status` (`SCHEDULED`, `COMPLETED`, `PAID`, `CANCELLED`), `payment_method`, `ailment`.
+   - Constraints: Unique per `(doctor_id, appointment_date, start_time)` and `(patient_id, appointment_date, start_time)`, ignoring cancelled visits.
 
 4. **Payments** (`payments` table):
-   - Fields: `id`, `appointment_id` (FK, unique), `amount`, `method` (`CASH`, `CARD`, `GCASH`, `INSURANCE`), `status` (`UNPAID`, `PAID`), `paid_at`, `gateway_name`, `gateway_reference`.
+   - Fields: `id`, `appointment_id` (FK, one active payment each), `amount`, `method` (`CASH`, `CARD`, `GCASH`, `INSURANCE`), `status` (`UNPAID`, `PAID`, `VOID`, `REFUNDED`), `paid_at`, `gateway_name`, `gateway_reference`.
    - Method details: `received_by` (CASH), `card_last4` + `approval_code` (CARD; never the full card number), `gcash_reference` (GCASH), `approval_code` (INSURANCE LOA reference).
    - `installment_months` (3, 6, 12): card installments for CARD payments of at least 10,000.00. The bank pays the clinic in full, so it is still one PAID payment per appointment.
    - PayMongo Sandbox Integration: Staff can trigger hosted checkout sessions via `POST /api/appointments/{id}/paymongo-checkout` and payments are automatically verified and recorded via `POST /api/webhooks/paymongo`.
@@ -105,8 +105,9 @@ ClinicSystem/
 | | `POST` | `/api/appointments` | Book appointment (`patientId`, `doctorId`, `appointmentDate`, `startTime`, `[ailment]`, `[paymentMethod]`) |
 | | `GET` | `/api/appointments` | List all booked appointments |
 | | `PATCH` | `/api/appointments/{id}/complete` | Mark appointment as COMPLETED |
-| | `DELETE` | `/api/appointments/{id}` | Cancel/delete an appointment |
+| | `PATCH` | `/api/appointments/{id}/cancel` | Cancel an appointment (kept on record) |
 | **Payments** | `POST` | `/api/appointments/{id}/payment` | Record manual payment (`amount`, `method`, details) |
+| | `POST` | `/api/payments/{id}/reverse` | Void or refund a payment (kept on record) |
 | | `GET` | `/api/payments` | List all payment transactions |
 | | `POST` | `/api/appointments/{id}/paymongo-checkout` | Create hosted PayMongo checkout session |
 | | `POST` | `/api/webhooks/paymongo` | PayMongo asynchronous webhook event receiver |

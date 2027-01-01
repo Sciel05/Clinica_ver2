@@ -26,7 +26,7 @@ Clinica Management System
 │   │   └── Action: Cancel Appointment / Complete Appointment
 │   └── "+ Add Appointment" Modal Flow
 │       ├── 1. Search & Select Patient (live search filter by name or contact)
-│       ├── 2. Enter Ailment / Reason for Visit (captured for this appointment & added to patient history)
+│       ├── 2. Enter Ailment / Reason for Visit (captured for this appointment)
 │       ├── 3. Select Date Picker & View Doctor Duty Info
 │       ├── 4. Select Available Doctor & 30-minute free slot chip
 │       └── 5. Confirm & Book Slot (`POST /api/appointments`)
@@ -72,10 +72,10 @@ Clinica Management System
 | Sitemap Item | Component Path | Main Backend APIs Used | Description |
 |---|---|---|---|
 | **Dashboard** | `src/screens/dashboard/DashboardScreen.jsx` | `GET /api/appointments`<br>`GET /api/patients`<br>`GET /api/doctors` | Live operational overview of scheduled visits, daily metrics, and doctor duty hours. |
-| **Appointments** | `src/screens/appointments/AppointmentList.jsx` | `GET /api/appointments`<br>`GET /api/appointments/availability`<br>`POST /api/appointments`<br>`PATCH /api/appointments/{id}/complete`<br>`DELETE /api/appointments/{id}` | Schedule manager with live slot availability checker and booking modal. |
+| **Appointments** | `src/screens/appointments/AppointmentList.jsx` | `GET /api/appointments`<br>`GET /api/appointments/availability`<br>`POST /api/appointments`<br>`PATCH /api/appointments/{id}/complete`<br>`PATCH /api/appointments/{id}/cancel` | Schedule manager with live slot availability checker and booking modal. |
 | **Patients** | `src/screens/patients/PatientDirectory.jsx` | `GET /api/patients`<br>`POST /api/patients`<br>`PUT /api/patients/{id}`<br>`DELETE /api/patients/{id}` | Patient records directory with modal for new patient registrations and editing existing patients. |
 | **Doctors** | `src/screens/doctors/DoctorDirectory.jsx` | `GET /api/doctors`<br>`POST /api/doctors`<br>`PUT /api/doctors/{id}`<br>`DELETE /api/doctors/{id}` | Clinical staff directory with schedule viewer and doctor registration / editing modal. |
-| **Payments** | `src/screens/payments/PaymentsScreen.jsx` | `GET /api/payments`<br>`GET /api/appointments`<br>`POST /api/appointments/{id}/payment`<br>`POST /api/appointments/{id}/paymongo-checkout` | Billing, payment recording, and PayMongo online checkout. |
+| **Payments** | `src/screens/payments/PaymentsScreen.jsx` | `GET /api/payments`<br>`GET /api/appointments`<br>`POST /api/appointments/{id}/payment`<br>`POST /api/payments/{id}/reverse` | Billing, payment recording, voids and refunds. |
 
 
 ---

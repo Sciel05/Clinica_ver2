@@ -96,7 +96,7 @@ This starts a MySQL 8.4 container pre-configured with:
    - `DB_PASSWORD`: same as `CLINICA_APP_PASSWORD`
    - `DB_OWNER_PASSWORD`: same as `CLINICA_OWNER_PASSWORD`
    - `CLINICA_ADMIN_INITIAL_PASSWORD`: your first admin password (at least 12 characters, with a letter and a digit)
-   - `CLINICA_MFA_KEY`: a random key, generated with:
+   - `CLINICA_MFA_KEY` and `CLINICA_AUDIT_KEY`: two different random keys, each generated with:
      - **Linux / macOS**:
        ```bash
        openssl rand -base64 32
@@ -158,7 +158,7 @@ The backend server will start at **`http://localhost:8080`** (REST API base at *
 |---|---|---|
 | **Admin** | Users, Audit log | Manage accounts, reset passwords and authenticators, unlock accounts, view and verify the audit log. **No patient data.** |
 | **Receptionist** | Dashboard, Appointments, Patients, Doctors, Payments | Run clinic operations. **No medical history.** |
-| **Doctor** | Dashboard, Appointments, Patients, Doctors (read-only) | Own appointments; records and medical history of **linked patients** only (those with an appointment with that doctor) |
+| **Doctor** | Dashboard, Appointments, Patients, Doctors (read-only) | Own appointments; records and medical history of **linked patients** only (from 7 days before a visit with that doctor until 90 days after it) |
 
 The server enforces permissions and denies any endpoint that is not explicitly allowed.
 
@@ -180,7 +180,7 @@ Full details: [`docs/SECURITY_SPEC.md`](docs/SECURITY_SPEC.md).
 - **Dashboard:** appointment overview with calendar, today's metrics and daily doctor availability.
 - **Patients:** registration, search, editing, archive and restore (patients are not deleted). Doctors add medical background and history.
 - **Doctors:** registry with a weekly shift schedule builder and on-duty status.
-- **Appointments:** 30-minute slots with double-booking prevention. Statuses: `SCHEDULED` ➔ `COMPLETED` ➔ `PAID`. Cancelling **permanently deletes** the appointment and its payment.
+- **Appointments:** 30-minute slots with double-booking prevention. Statuses: `SCHEDULED` ➔ `COMPLETED` ➔ `PAID`. Cancelling keeps the visit on record (`CANCELLED`, with a reason); a payment is voided or refunded first. Why: [docs/DECISIONS.md](docs/DECISIONS.md).
 - **Payments:** recorded for completed appointments.
   - `CASH`: receiving staff member's name
   - `CARD`: last 4 digits and approval code; 3, 6 or 12-month installments for ₱10,000 and up
@@ -212,6 +212,7 @@ Full details: [`docs/SECURITY_SPEC.md`](docs/SECURITY_SPEC.md).
 | `SERVER_PORT` | `8080` | HTTP port |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Allowed frontend origins |
 | `CLINICA_MFA_KEY` | *(empty, required)* | Encrypts authenticator secrets |
+| `CLINICA_AUDIT_KEY` | *(empty, required)* | Signs the audit log. Keep a safe copy and never change it |
 | `CLINICA_ADMIN_USERNAME` | `clinicadmin` | First admin, created only if no admin exists |
 | `CLINICA_ADMIN_INITIAL_PASSWORD` | *(empty, required on first run)* | Changed at first sign-in |
 | `SESSION_COOKIE_SECURE` | `false` | Set `true` when served over HTTPS |

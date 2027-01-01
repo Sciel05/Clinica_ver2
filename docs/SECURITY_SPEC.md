@@ -63,7 +63,7 @@ Legend: ✅ allowed · ❌ denied (HTTP 403) · "linked" = see §4.2
 | View patient ailment / visit reason | ❌ | ✅ | linked only |
 | View patient medical history / background | ❌ | ❌ (field omitted from responses) | linked only |
 | Register / edit patient (name, age, contact, ailment, insurance) | ❌ | ✅ | ❌ |
-| Set or replace medical background | ❌ | ❌ | linked only (see Open decision D2) |
+| Set or replace medical background | ❌ | ❌ | linked only; adds an entry, never overwrites |
 | Append medical-history entry | ❌ | ❌ | linked only |
 | Archive / restore patient | ❌ | ✅ | ❌ |
 | Hard-delete patient | ❌ | ❌ | ❌ (endpoint removed) |
@@ -74,8 +74,8 @@ Legend: ✅ allowed · ❌ denied (HTTP 403) · "linked" = see §4.2
 | Check availability, book appointment | ❌ | ✅ | ❌ |
 | List appointments | ❌ | ✅ (all) | own only |
 | Mark appointment completed | ❌ | ✅ (any) | own only |
-| Cancel appointment | ❌ | ✅ (any status; see Open decision D1) | ❌ |
-| Record payment / list payments | ❌ | ✅ | ❌ |
+| Cancel appointment | ❌ | ✅ (not while paid; kept as `CANCELLED`) | ❌ |
+| Record, void, refund and list payments | ❌ | ✅ | ❌ |
 | Manage users (create, edit, disable/enable, change role, link doctor) | ✅ | ❌ | ❌ |
 | Reset another user's password / reset MFA / unlock | ✅ (not on own account) | ❌ | ❌ |
 | View audit log, verify hash chain | ✅ (read-only) | ❌ | ❌ |
@@ -90,8 +90,8 @@ Legend: ✅ allowed · ❌ denied (HTTP 403) · "linked" = see §4.2
 6. The ADMIN cannot change their own role, disable their own account, reset their own password/MFA through the admin endpoints, or remove the last enabled ADMIN.
 
 ### 4.2 Doctor–patient link ("care relationship")
-- A DOCTOR may access a patient **if and only if** at least one appointment exists between that doctor and that patient, in **any** status (`SCHEDULED`, `COMPLETED`, `PAID`).
-- **No expiry.** The link lasts as long as such an appointment exists.
+- A DOCTOR may access a patient **if and only if** they have a `SCHEDULED`, `COMPLETED` or `PAID` appointment together, dated from **90 days ago to 7 days ahead** (`clinica.access.days-after`, `clinica.access.days-before`). A `CANCELLED` one grants nothing.
+- The appointment that justifies an access is named in its audit entry. Outside the window the visit reason is hidden from the doctor. Reasons: [DECISIONS.md](DECISIONS.md) F4.
 - Missing, disabled or deleted doctor link on the user account → all DOCTOR data access denied.
 - A `doctors` record can be linked to at most one user account (unique constraint).
 - The audit log must make suspicious linking visible (e.g. a booking followed by a doctor opening the record).
@@ -160,12 +160,12 @@ Legend: ✅ allowed · ❌ denied (HTTP 403) · "linked" = see §4.2
 | --- | --- |
 | Authentication | `AUTH_LOGIN_PASSWORD_OK`, `AUTH_LOGIN_FAILED`, `AUTH_MFA_OK`, `AUTH_MFA_FAILED`, `AUTH_LOGOUT`, `SESSION_IDLE_TIMEOUT`, `SESSION_ABSOLUTE_TIMEOUT`, `ACCOUNT_LOCKED`, `ACCOUNT_UNLOCKED`, `PASSWORD_CHANGED`, `MFA_ENROLLED` |
 | Access denials | `ACCESS_DENIED` (403, with method + path), `UNAUTHENTICATED_REQUEST` (401 on a protected endpoint) |
-| Admin actions | `USER_CREATED`, `USER_UPDATED`, `USER_DISABLED`, `USER_ENABLED`, `ROLE_CHANGED`, `DOCTOR_LINK_CHANGED`, `PASSWORD_RESET_BY_ADMIN`, `MFA_RESET_BY_ADMIN`, `AUDIT_LOG_VIEWED`, `AUDIT_CHAIN_VERIFIED` |
+| Admin actions | `USER_CREATED`, `USER_UPDATED`, `USER_DISABLED`, `USER_ENABLED`, `ROLE_CHANGED`, `DOCTOR_LINK_CHANGED`, `PASSWORD_RESET_BY_ADMIN`, `MFA_RESET_BY_ADMIN`, `AUDIT_LOG_VIEWED`, `AUDIT_CHAIN_VERIFIED`, `AUDIT_CHECKPOINT_EXPORTED`; `AUDIT_KEY_STARTED` (system) |
 | Patient reads | `PATIENT_LIST_VIEWED` (**one event per list request**, details include result count and filters), `PATIENT_RECORD_VIEWED` (details include whether history was returned) |
 | Patient changes | `PATIENT_CREATED`, `PATIENT_UPDATED`, `PATIENT_ARCHIVED`, `PATIENT_RESTORED`, `MEDICAL_HISTORY_APPENDED`, `MEDICAL_BACKGROUND_SET` |
 | Doctors | `DOCTOR_LIST_VIEWED`, `DOCTOR_CREATED`, `DOCTOR_UPDATED`, `DOCTOR_SCHEDULE_CHANGED`, `DOCTOR_DELETED` |
 | Appointments | `AVAILABILITY_VIEWED`, `APPOINTMENT_LIST_VIEWED`, `APPOINTMENT_BOOKED`, `APPOINTMENT_COMPLETED`, `APPOINTMENT_CANCELLED` |
-| Payments | `PAYMENT_LIST_VIEWED`, `PAYMENT_RECORDED` |
+| Payments | `PAYMENT_LIST_VIEWED`, `PAYMENT_RECORDED`, `PAYMENT_VOIDED`, `PAYMENT_REFUNDED` |
 
 ### 7.3 Record fields
 `id`, `occurred_at` (UTC, ms), `actor_user_id` (nullable for anonymous), `actor_username`, `actor_role`, `action`, `target_type`, `target_id`, `outcome` (`SUCCESS` | `FAILURE` | `DENIED`), `details` (JSON, small), `ip_address`, `session_ref` (SHA-256 of the session ID, never the raw ID), `prev_hash`, `row_hash`.
@@ -176,8 +176,8 @@ Passwords (even wrong ones), TOTP codes or secrets, raw session IDs, CSRF tokens
 ### 7.5 Integrity (all four controls)
 1. **No edit/delete in the app:** no endpoint, service or repository method updates or deletes audit rows (repository exposes save + read queries only).
 2. **DB triggers:** `BEFORE UPDATE` and `BEFORE DELETE` triggers on `audit_log` that `SIGNAL SQLSTATE '45000'`. Write each trigger as a single statement (no `BEGIN…END`) so Spring's script runner can execute it; use `DROP TRIGGER IF EXISTS` first so it stays idempotent.
-3. **Hash chain:** `row_hash = SHA-256(prev_hash || canonical(occurred_at, actor_user_id, actor_username, actor_role, action, target_type, target_id, outcome, details, ip_address, session_ref))`. The first row uses 64 zeros as `prev_hash`. Appends must be serialized (e.g. lock a single-row `audit_chain_head` table `FOR UPDATE` inside the transaction). `GET /api/admin/audit-logs/verify` recomputes the chain and reports the first broken row.
-4. **Separate DB accounts:** the runtime datasource user (`clinica_app`) has `SELECT, INSERT, UPDATE, DELETE` on application tables but **only `SELECT, INSERT` on `audit_log` and `UPDATE` on `audit_chain_head`**. Schema initialization runs as a different owner user through `spring.sql.init.username` / `spring.sql.init.password` (`clinica_owner`, DDL rights). Create both users with a Docker init script (`docker/mysql-init/*.sql`, mounted at `/docker-entrypoint-initdb.d`). Credentials come from `.env` only. This keeps audit and business writes in one transaction (needed for fail-closed) while preventing the app account from altering logs.
+3. **Hash chain:** `row_hash = HMAC-SHA-256(CLINICA_AUDIT_KEY, prev_hash || canonical(occurred_at, actor_user_id, actor_username, actor_role, action, target_type, target_id, outcome, details, ip_address, session_ref))`. The first row uses 64 zeros as `prev_hash`. Appends must be serialized (e.g. lock a single-row `audit_chain_head` table `FOR UPDATE` inside the transaction). `GET /api/admin/audit-logs/verify` recomputes the chain and reports the first broken row. Rows from before the key use plain SHA-256 and are accepted only ahead of the first keyed row. `POST /api/admin/audit-logs/checkpoint` exports the newest row's id and hash to keep elsewhere; `POST …/verify` also checks against it. What each finds and misses: [DECISIONS.md](DECISIONS.md) F7.
+4. **Separate DB accounts:** the runtime datasource user (`clinica_app`) has `SELECT, INSERT, UPDATE, DELETE` on application tables (no `DELETE` on patients, appointments and payments; only `SELECT, INSERT` on medical history) but **only `SELECT, INSERT` on `audit_log` and `UPDATE` on `audit_chain_head`**. Schema initialization runs as a different owner user through `spring.sql.init.username` / `spring.sql.init.password` (`clinica_owner`, DDL rights). Create both users with a Docker init script (`docker/mysql-init/*.sql`, mounted at `/docker-entrypoint-initdb.d`). Credentials come from `.env` only. This keeps audit and business writes in one transaction (needed for fail-closed) while preventing the app account from altering logs.
 - Limitation to state in the paper: a MySQL root/owner user can still bypass these controls; the hash chain makes such tampering **detectable**, not impossible.
 
 ### 7.6 Retention
@@ -209,9 +209,12 @@ Keep all audit records; no deletion in the prototype. A formal retention policy 
 | POST | `/api/admin/users/{id}/disable`, `/enable`, `/unlock`, `/reset-password`, `/reset-mfa` | ADMIN, not self |
 | GET | `/api/admin/doctor-options` | ADMIN (`id`, `name` only) |
 | GET | `/api/admin/audit-logs?from&to&actor&action&page&size` | ADMIN |
-| GET | `/api/admin/audit-logs/verify` | ADMIN |
+| GET, POST | `/api/admin/audit-logs/verify` | ADMIN (POST compares with a checkpoint) |
+| POST | `/api/admin/audit-logs/checkpoint` | ADMIN |
+| PATCH | `/api/appointments/{id}/cancel` | RECEPTIONIST. Body `{reason}`. Replaces `DELETE /api/appointments/{id}` |
+| POST | `/api/payments/{id}/reverse` | RECEPTIONIST. Body `{type: VOID or REFUND, reason}` |
 | PATCH | `/api/patients/{id}/archive`, `/restore` | RECEPTIONIST |
-| PUT | `/api/patients/{id}/medical-background` | DOCTOR, linked patients only. Body `{background}` (at most 2000 characters; blank clears it). Audited as `MEDICAL_BACKGROUND_SET` without the text |
+| PUT | `/api/patients/{id}/medical-background` | DOCTOR, linked patients only. Body `{background}` (1 to 2000 characters); adds an entry. Audited as `MEDICAL_BACKGROUND_SET` without the text |
 
 `reset-password` generates a random temporary password, returns it **once** in the response for the admin to hand over privately, sets `must_change_password=true`, and is audited (the password itself is not logged).
 
@@ -224,7 +227,7 @@ Keep all audit records; no deletion in the prototype. A formal retention policy 
 | `DELETE /api/patients/{id}` | **Removed** (replaced by archive). |
 | `POST /api/appointments`, `PATCH /api/appointments/{id}/complete` | Never write to the patient's medical history. The visit reason stays on the appointment (and updates the patient's current ailment); doctors read it there. |
 | `GET /api/appointments` | DOCTOR gets own only. |
-| `PATCH /api/appointments/{id}/complete` | RECEPTIONIST any; DOCTOR own only. Also reject completing an appointment that is already `PAID`. |
+| `PATCH /api/appointments/{id}/complete` | RECEPTIONIST any; DOCTOR own only. Also reject completing an appointment that is already `PAID`, is `CANCELLED`, or has not started. |
 | Doctor DTOs and entity | `salary` removed everywhere. |
 
 ### 8.3 Error responses
@@ -297,8 +300,8 @@ Use JUnit 5 + Spring Boot Test + MockMvc + `spring-security-test`. Run the integ
 
 ## 13. Open decisions (do not implement until confirmed)
 
-- **D1 — Cancelling COMPLETED/PAID appointments.** Currently cancellation hard-deletes the appointment and cascades to its payment, destroying a financial record. The receptionist is allowed to cancel any status. Proposed alternative: a `CANCELLED` status (soft cancel) that keeps the payment. Until decided, keep the existing behavior and make sure `APPOINTMENT_CANCELLED` records the appointment ID, prior status and whether a payment existed.
-- **D2 — Medical background at registration.** Under the current spec the receptionist cannot write `medicalBackground`. Confirm whether intake staff should be able to enter it without being able to read it later.
+- **D1 — Cancelling COMPLETED/PAID appointments. Decided (playbook), built: [DECISIONS.md](DECISIONS.md) F3 and F6.** Before,  cancellation hard-deletes the appointment and cascades to its payment, destroying a financial record. The receptionist is allowed to cancel any status. Now a `CANCELLED` status keeps the visit, and a payment is voided or refunded first.
+- **D2 — Medical background at registration. Decided (playbook):** doctor only.
 - **D3 — Meaning of the panel's "second notification".** The group's understanding is "second login factor" (implemented as TOTP). Confirm with the panel.
 
 ---
