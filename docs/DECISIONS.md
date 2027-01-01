@@ -63,7 +63,7 @@ or standard, and none of these ideas is new by itself.
 - **Problem:** a mistaken payment could only disappear together with its visit. "Received by" was a typed name that could be anyone's.
 - **Change:** *void* (recorded by mistake) or *refund* (money returned), since F8 only with approval, each with who, when and why. The original row keeps its amount and references. Every new payment also stores the signed-in user. Sending the same payment or refund twice counts once.
 - **Why:** a payment record is only useful as evidence if changes to it can be traced to a person.
-- **Limit:** voids and refunds now need two people (F8). Partial refunds are not supported, and the system only records a refund, it moves no money.
+- **Limit:** voids and refunds now need two people (F8). Only full refunds are supported, and the system only records a refund, it moves no money.
 - **Tests:** `aPaymentIsReversedNotDeleted`, `repeatedSubmissionsCountOnce`, `aPaymentStoresTheSignedInReceptionist`.
 
 ## F7. The audit log needs a key to forge (phase 7)
@@ -162,7 +162,7 @@ or standard, and none of these ideas is new by itself.
 - **Tests:** `RetentionTest`, `AuditFailClosedTest`, `AuditCompletenessTest`, `AccessMatrixTest`.
 
 ## Not done
-- **Partial refunds.**
+- **Partial refunds.** The system supports **full refunds only**: a refund always covers the whole payment (F6, F8). Giving back part of a payment is left for future work. It would need the amount returned on each refund, a limit so that refunds never exceed the payment, and reports that count both.
 
 ## Sources
 Cite a source in the paper only after reading it yourselves to the level you cite.
