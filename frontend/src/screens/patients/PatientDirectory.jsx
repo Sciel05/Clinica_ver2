@@ -6,11 +6,11 @@ import {
   updatePatient,
   archivePatient,
   restorePatient,
-  addMedicalHistory,
   setMedicalBackground,
 } from "../../api/patients.js";
 import { useAuth } from "../../auth/AuthContext.jsx";
 import { getAppointments } from "../../api/appointments.js";
+import NoteForm from "./NoteForm.jsx";
 import LoadingSpinner from "../../components/LoadingSpinner.jsx";
 import ErrorBanner from "../../components/ErrorBanner.jsx";
 
@@ -43,7 +43,6 @@ export default function PatientDirectory() {
   const { user } = useAuth();
   const isDoctor = user.role === "DOCTOR";
   const [showArchived, setShowArchived] = useState(false);
-  const [noteDraft, setNoteDraft] = useState("");
   const [backgroundDraft, setBackgroundDraft] = useState(null); // null = not editing
   const [savingNote, setSavingNote] = useState(false);
   const [patients, setPatients] = useState(null);
@@ -90,7 +89,6 @@ export default function PatientDirectory() {
     setSelectedPatientForHistory(null);
     setIsEditingPatient(false);
     setEditError(null);
-    setNoteDraft("");
     setBackgroundDraft(null);
   }
 
@@ -169,20 +167,9 @@ export default function PatientDirectory() {
     }
   }
 
-  async function handleAddNote(e) {
-    e.preventDefault();
-    try {
-      setSavingNote(true);
-      setEditError(null);
-      const updated = await addMedicalHistory(selectedPatientForHistory.id, noteDraft.trim());
-      setSelectedPatientForHistory(updated);
-      setNoteDraft("");
-      loadData();
-    } catch (err) {
-      setEditError(err.message);
-    } finally {
-      setSavingNote(false);
-    }
+  function handleNoteAdded(updated) {
+    setSelectedPatientForHistory(updated);
+    loadData();
   }
 
   async function handleSaveBackground(e) {
@@ -619,21 +606,11 @@ export default function PatientDirectory() {
                           ))}
                         </ul>
                       )}
-                      <form onSubmit={handleAddNote} className="form-layout">
-                        <textarea
-                          rows="2"
-                          maxLength={2000}
-                          aria-label="New clinical note"
-                          placeholder="Add a clinical note"
-                          value={noteDraft}
-                          onChange={(e) => setNoteDraft(e.target.value)}
-                        />
-                        <div className="modal-actions">
-                          <button type="submit" className="primary-btn" disabled={savingNote || !noteDraft.trim()}>
-                            {savingNote ? "Saving…" : "Add note"}
-                          </button>
-                        </div>
-                      </form>
+                      <NoteForm
+                        key={selectedPatientForHistory.id}
+                        patientId={selectedPatientForHistory.id}
+                        onAdded={handleNoteAdded}
+                      />
                     </div>
                   </>
                 )}

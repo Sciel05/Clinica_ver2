@@ -180,6 +180,12 @@ class AuditCompletenessTest extends IntegrationTestBase {
         expect("patient list (front desk)", () -> get(rita, "/api/patients"), row("PATIENT_LIST_VIEWED", "SUCCESS", "rita", null, null));
         expect("patient list (doctor)", () -> get(docA, "/api/patients"), row("PATIENT_LIST_VIEWED", "SUCCESS", doc, null, null));
         expect("patient record", () -> get(docA, "/api/patients/" + p1), row("PATIENT_RECORD_VIEWED", "SUCCESS", doc, "PATIENT", p1));
+        String draftPath = "/api/patients/" + p1 + "/note-draft";
+        expect("note draft started", () -> call(docA, HttpMethod.PUT, draftPath, "{\"text\":\"half\"}"),
+                row("NOTE_DRAFT_STARTED", "SUCCESS", doc, "PATIENT", p1));
+        expect("note draft opened", () -> get(docA, draftPath), row("NOTE_DRAFT_OPENED", "SUCCESS", doc, "PATIENT", p1));
+        expect("note draft deleted", () -> call(docA, HttpMethod.PUT, draftPath, "{\"text\":\"\"}"),
+                row("NOTE_DRAFT_DELETED", "SUCCESS", doc, "PATIENT", p1));
         expect("history appended", () -> post(docA, "/api/patients/" + p1 + "/history", "{\"entry\":\"note\"}"),
                 row("MEDICAL_HISTORY_APPENDED", "SUCCESS", doc, "PATIENT", p1));
         expect("background set", () -> call(docA, HttpMethod.PUT, "/api/patients/" + p1 + "/medical-background", "{\"background\":\"b\"}"),

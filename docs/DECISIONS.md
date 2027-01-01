@@ -17,6 +17,7 @@ or standard, and none of these ideas is new by itself.
 | F7 | Someone controlling the database could rebuild the audit log unnoticed | Hashes need a key kept outside the database, and a checkpoint can be kept elsewhere |
 | F8 | One receptionist could void or refund a payment alone | A receptionist requests, a different person (admin) approves |
 | F9 | The application changed its own tables at startup and held the owner password | A separate command does it; the application refuses to start with that password |
+| F10 | A note being typed was lost when the session ended | A draft is kept on the server for its author, for 72 hours |
 
 ## F1. Who wrote a medical note, and when (playbook phase 1)
 - **Problem:** `patient_medical_history` held only text, so nobody could tell who wrote an entry or when.
@@ -112,8 +113,22 @@ or standard, and none of these ideas is new by itself.
   - If a script fails halfway, earlier statements stay, because MySQL cannot undo table changes. The command says so and can be run again.
 - **Tests:** `DatabaseUpdateTest`. Also tried with the real program: an old database is refused, updated by the command, then accepted.
 
+## F10. An unsent note is kept for 72 hours
+- **Problem:** a session ends after 15 minutes without activity, and a half-written note was lost with it.
+- **Change:** the text is saved on the server two seconds after the doctor stops typing. Opening the patient again brings it back. It is deleted when the note is added, when the box is emptied, or 72 hours after the last change.
+- **Who sees it:** only the account that typed it, and only while that doctor may open the record. A draft does not extend access.
+- **Why on the server:** a draft is health information. In the browser it would stay on a computer that others may use.
+- **Why 72 hours:** the group's decision. We found no standard for how long a draft may be kept. For comparison, WCAG 2.2 criterion 2.2.6 (level AAA) expects a warning about data loss unless data is kept for more than 20 hours, and the University of Toledo Medical Center requires outpatient documentation to be complete within three calendar days. 72 hours lets a draft survive a weekend without keeping patient data indefinitely. Neither source recommends 72 hours for drafts.
+- **Not a record:** a draft has no place in the history and is not shown to other doctors. This is the one clinical text the application's database account may change and delete.
+- **Audit:** starting, opening and deleting a draft are logged without the text. Later autosaves of the same draft are not, because there would be one every few seconds.
+- **Limits:**
+  - What was typed in the last two seconds, or while the connection is down, can still be lost. The screen says when a draft is not saved.
+  - Expired drafts are never shown, but are removed from the database once an hour, and only while the application runs. Backups may hold them longer.
+  - It covers clinical notes, not the medical background form.
+  - The text is stored unencrypted, like the notes themselves.
+- **Tests:** `NoteDraftTest`.
+
 ## Not done
-- **Unsent notes.** A note being typed is lost if the session ends. The playbook asks for a proposal first.
 - **Retention.** Nothing is deleted, and there is no retention period yet. RA 10173 Sec. 11(e) says data is kept only as long as necessary, so "keep everything" needs a limit decided by the clinic.
 - **Checkpoint reminders** and partial refunds.
 
@@ -125,6 +140,8 @@ Cite a source in the paper only after reading it yourselves to the level you cit
 | RA 10173 (Data Privacy Act of 2012), Secs. 11, 16, 20 | Text, on [lawphil.net](https://lawphil.net/statutes/repacts/ra2012/ra_10173_2012.html) (the official site refused automated reading) |
 | NIST SP 800-53 Rev. 5, AU-9, AU-9(2), AU-9(3), AC-5 | Control text, on the [csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/au/au-9/) copy, not NIST's own PDF |
 | athenahealth, "User Guide: Record Access Restriction" | The [help page](https://help.athenahealth.com/Ohelp/Content/Features/C_Record_Access_Restriction_A.htm), read 1 January 2027; it shows no date or version |
+| WCAG 2.2, criterion 2.2.6 Timeouts (level AAA) | W3C's [explanation page](https://www.w3.org/WAI/WCAG22/Understanding/timeouts.html), updated 6 September 2026 |
+| University of Toledo Medical Center, policy 3364-87-42 "Documentation Standards", effective January 2026 | The [policy](https://www.utoledo.edu/policies/utmc/medical_staff/pdfs/3364-87-42.pdf), its ambulatory section. One US hospital's own rule |
 | RFC 2104, HMAC (Krawczyk, Bellare, Canetti, 1997) | [Full text](https://www.rfc-editor.org/rfc/rfc2104) |
 | Fabbri and LeFevre, "Explanation-Based Auditing", PVLDB 5(1), 2011 | [Abstract](https://arxiv.org/abs/1109.6880) only |
 | Schneier and Kelsey, "Secure Audit Logs to Support Computer Forensics", ACM TISSEC, 1999 | [Abstract](https://www.schneier.com/academic/archives/1999/05/secure_audit_logs_to.html) only. Listed in the playbook; not relied on above |

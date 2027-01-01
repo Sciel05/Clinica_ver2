@@ -10,6 +10,7 @@ import com.clinica.model.audit.AuditOutcome;
 import com.clinica.model.appointment.Appointment;
 import com.clinica.model.patient.MedicalHistoryEntry;
 import com.clinica.model.patient.Patient;
+import com.clinica.repository.patient.NoteDraftRepository;
 import com.clinica.repository.patient.PatientRepository;
 import com.clinica.security.AuthUser;
 import com.clinica.service.access.CareLink;
@@ -39,8 +40,11 @@ public class PatientService {
     private final CareLink careLink;
     private final AuditService audit;
     private final Clock clock;
+    private final NoteDraftRepository drafts;
 
-    public PatientService(PatientRepository patientRepository, CareLink careLink, AuditService audit, Clock clock) {
+    public PatientService(PatientRepository patientRepository, CareLink careLink, AuditService audit, Clock clock,
+                          NoteDraftRepository drafts) {
+        this.drafts = drafts;
         this.patientRepository = patientRepository;
         this.careLink = careLink;
         this.audit = audit;
@@ -198,6 +202,7 @@ public class PatientService {
         if (MedicalHistoryEntry.isBackground(entry.trim())) {
             throw new InvalidRecordDataException("Use the medical background form for a background entry.");
         }
+        drafts.delete(caller.id(), id); // the note replaces its draft
         return append(caller, link, find(id), entry.trim(), "MEDICAL_HISTORY_APPENDED");
     }
 

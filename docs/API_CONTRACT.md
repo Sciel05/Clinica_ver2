@@ -20,6 +20,8 @@ All request/response bodies are JSON. Dates are `YYYY-MM-DD`, times are
 | PUT | `/patients/{id}` | `{name, age, contact, [ailment], [insuranceProvider]}` | 200 + Patient | update patient details |
 | POST | `/patients/{id}/history` | `{entry}` | 201 + Patient | doctor only, linked patient; `entry` 1-2000 characters |
 | PUT | `/patients/{id}/medical-background` | `{background}` | 200 + Patient | doctor only, linked patient; 1-2000 characters. Adds an entry, earlier ones stay; 400 if it is already the current text |
+| GET | `/patients/{id}/note-draft` | — | 200 + `{text, savedAt, expiresAt}` | doctor only, linked patient; the caller's own unsent note, `text` is `""` when there is none |
+| PUT | `/patients/{id}/note-draft` | `{text}` | 200 + `{text, savedAt, expiresAt}` | doctor only, linked patient; up to 2000 characters; blank text deletes the draft |
 | PATCH | `/patients/{id}/archive` | — | 200 + Patient | front desk; replaces delete |
 | PATCH | `/patients/{id}/restore` | — | 200 + Patient | front desk |
 

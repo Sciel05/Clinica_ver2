@@ -587,3 +587,16 @@ CREATE TABLE IF NOT EXISTS reversal_requests (
         AND (decided_by IS NULL) = (decided_at IS NULL)),
     CONSTRAINT chk_reversal_requests_second_person CHECK (decided_by IS NULL OR decided_by <> requested_by)
 );
+
+-- A note a doctor is still typing (docs/DECISIONS.md F10). Not part of the record: one per account and patient, deleted
+-- when the note is added or 72 hours after the last change.
+CREATE TABLE IF NOT EXISTS note_drafts (
+    user_id    BIGINT NOT NULL,
+    patient_id BIGINT NOT NULL,
+    text       TEXT NOT NULL,
+    saved_at   DATETIME(3) NOT NULL,    -- UTC
+    PRIMARY KEY (user_id, patient_id),
+    INDEX idx_note_drafts_saved_at (saved_at),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE
+);

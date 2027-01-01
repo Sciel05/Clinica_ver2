@@ -12,6 +12,15 @@ export function addMedicalHistory(patientId, entry) {
   return api.post(`/patients/${patientId}/history`, { entry });
 }
 
+// The signed-in doctor's own unsent note; text is "" when there is none. Saving "" deletes it.
+export function getNoteDraft(patientId) {
+  return api.get(`/patients/${patientId}/note-draft`);
+}
+
+export function saveNoteDraft(patientId, text) {
+  return api.put(`/patients/${patientId}/note-draft`, { text });
+}
+
 export function updatePatient(patientId, patient) {
   return api.put(`/patients/${patientId}`, patient);
 }

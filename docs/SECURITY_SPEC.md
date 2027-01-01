@@ -64,6 +64,7 @@ Legend: ✅ allowed · ❌ denied (HTTP 403) · "linked" = see §4.2
 | View patient medical history / background | ❌ | ❌ (field omitted from responses) | linked only |
 | Register / edit patient (name, age, contact, ailment, insurance) | ❌ | ✅ | ❌ |
 | Set or replace medical background | ❌ | ❌ | linked only; adds an entry, never overwrites |
+| Keep an unsent note as a draft | ❌ | ❌ | linked only; own drafts only |
 | Append medical-history entry | ❌ | ❌ | linked only |
 | Archive / restore patient | ❌ | ✅ | ❌ |
 | Hard-delete patient | ❌ | ❌ | ❌ (endpoint removed) |
@@ -163,7 +164,7 @@ Legend: ✅ allowed · ❌ denied (HTTP 403) · "linked" = see §4.2
 | Access denials | `ACCESS_DENIED` (403, with method + path), `UNAUTHENTICATED_REQUEST` (401 on a protected endpoint) |
 | Admin actions | `USER_CREATED`, `USER_UPDATED`, `USER_DISABLED`, `USER_ENABLED`, `ROLE_CHANGED`, `DOCTOR_LINK_CHANGED`, `PASSWORD_RESET_BY_ADMIN`, `MFA_RESET_BY_ADMIN`, `AUDIT_LOG_VIEWED`, `AUDIT_CHAIN_VERIFIED`, `AUDIT_CHECKPOINT_EXPORTED`; `AUDIT_KEY_STARTED` (system) |
 | Patient reads | `PATIENT_LIST_VIEWED` (**one event per list request**, details include result count and filters), `PATIENT_RECORD_VIEWED` (details include whether history was returned) |
-| Patient changes | `PATIENT_CREATED`, `PATIENT_UPDATED`, `PATIENT_ARCHIVED`, `PATIENT_RESTORED`, `MEDICAL_HISTORY_APPENDED`, `MEDICAL_BACKGROUND_SET` |
+| Patient changes | `PATIENT_CREATED`, `PATIENT_UPDATED`, `PATIENT_ARCHIVED`, `PATIENT_RESTORED`, `MEDICAL_HISTORY_APPENDED`, `MEDICAL_BACKGROUND_SET`, `NOTE_DRAFT_STARTED`, `NOTE_DRAFT_OPENED`, `NOTE_DRAFT_DELETED` (later autosaves of the same draft are not logged), `NOTE_DRAFTS_EXPIRED` (system, with the count) |
 | Doctors | `DOCTOR_LIST_VIEWED`, `DOCTOR_CREATED`, `DOCTOR_UPDATED`, `DOCTOR_SCHEDULE_CHANGED`, `DOCTOR_DELETED` |
 | Appointments | `AVAILABILITY_VIEWED`, `APPOINTMENT_LIST_VIEWED`, `APPOINTMENT_BOOKED`, `APPOINTMENT_COMPLETED`, `APPOINTMENT_CANCELLED` |
 | Payments | `PAYMENT_LIST_VIEWED`, `PAYMENT_RECORDED`, `VOID_REQUESTED`, `VOID_APPROVED`, `VOID_REJECTED`, `VOID_BLOCKED`, `REFUND_REQUESTED`, `REFUND_APPROVED`, `REFUND_REJECTED`, `REFUND_BLOCKED` (details of blocked ones name the rule), `REVERSAL_REQUEST_LIST_VIEWED`; `PAYMENT_VOIDED`, `PAYMENT_REFUNDED` (before two-person approval) |
@@ -178,7 +179,7 @@ Passwords (even wrong ones), TOTP codes or secrets, raw session IDs, CSRF tokens
 1. **No edit/delete in the app:** no endpoint, service or repository method updates or deletes audit rows (repository exposes save + read queries only).
 2. **DB triggers:** `BEFORE UPDATE` and `BEFORE DELETE` triggers on `audit_log` that `SIGNAL SQLSTATE '45000'`. Write each trigger as a single statement (no `BEGIN…END`) so Spring's script runner can execute it; use `DROP TRIGGER IF EXISTS` first so it stays idempotent.
 3. **Hash chain:** `row_hash = HMAC-SHA-256(CLINICA_AUDIT_KEY, prev_hash || canonical(occurred_at, actor_user_id, actor_username, actor_role, action, target_type, target_id, outcome, details, ip_address, session_ref))`. The first row uses 64 zeros as `prev_hash`. Appends must be serialized (e.g. lock a single-row `audit_chain_head` table `FOR UPDATE` inside the transaction). `GET /api/admin/audit-logs/verify` recomputes the chain and reports the first broken row. Rows from before the key use plain SHA-256 and are accepted only ahead of the first keyed row. `POST /api/admin/audit-logs/checkpoint` exports the newest row's id and hash to keep elsewhere; `POST …/verify` also checks against it. What each finds and misses: [DECISIONS.md](DECISIONS.md) F7.
-4. **Separate DB accounts:** the runtime datasource user (`clinica_app`) has `SELECT, INSERT, UPDATE, DELETE` on application tables (no `DELETE` on patients, appointments, payments and void/refund requests; only `SELECT, INSERT` on medical history) but **only `SELECT, INSERT` on `audit_log` and `UPDATE` on `audit_chain_head`**. Schema changes run as a different owner user (`clinica_owner`, DDL rights) in the separate `update-database` command. The application refuses to start if it can read the owner's password, or if the tables are from other scripts. Create both users with a Docker init script (`docker/mysql-init/*.sql`, mounted at `/docker-entrypoint-initdb.d`). Credentials come from `.env` only. This keeps audit and business writes in one transaction (needed for fail-closed) while preventing the app account from altering logs.
+4. **Separate DB accounts:** the runtime datasource user (`clinica_app`) has `SELECT, INSERT, UPDATE, DELETE` on application tables (no `DELETE` on patients, appointments, payments and void/refund requests; only `SELECT, INSERT` on medical history; `DELETE` is needed on unsent notes, which are not records yet) but **only `SELECT, INSERT` on `audit_log` and `UPDATE` on `audit_chain_head`**. Schema changes run as a different owner user (`clinica_owner`, DDL rights) in the separate `update-database` command. The application refuses to start if it can read the owner's password, or if the tables are from other scripts. Create both users with a Docker init script (`docker/mysql-init/*.sql`, mounted at `/docker-entrypoint-initdb.d`). Credentials come from `.env` only. This keeps audit and business writes in one transaction (needed for fail-closed) while preventing the app account from altering logs.
 - Limitation to state in the paper: a MySQL root/owner user can still bypass these controls; the hash chain makes such tampering **detectable**, not impossible.
 
 ### 7.6 Retention
@@ -218,6 +219,7 @@ Keep all audit records; no deletion in the prototype. A formal retention policy 
 | POST | `/api/admin/reversal-requests/{id}/approve`, `/reject` | ADMIN, not the requester or the payment's recorder. Reasons: [DECISIONS.md](DECISIONS.md) F8 |
 | PATCH | `/api/patients/{id}/archive`, `/restore` | RECEPTIONIST |
 | PUT | `/api/patients/{id}/medical-background` | DOCTOR, linked patients only. Body `{background}` (1 to 2000 characters); adds an entry. Audited as `MEDICAL_BACKGROUND_SET` without the text |
+| GET, PUT | `/api/patients/{id}/note-draft` | DOCTOR, linked patients only, own draft only. Kept 72 hours after the last change. [DECISIONS.md](DECISIONS.md) F10 |
 
 `reset-password` generates a random temporary password, returns it **once** in the response for the admin to hand over privately, sets `must_change_password=true`, and is audited (the password itself is not logged).
 

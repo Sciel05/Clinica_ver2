@@ -74,6 +74,7 @@ ClinicSystem/
    - Extends `Person` (`name`, `age`, `contact`).
    - Patient fields: `id`, `ailment`, `insurance_provider`.
    - `patient_medical_history`: `patient_id` (FK), `entry_order`, `entry`, author and time. Append-only.
+   - `note_drafts`: one unsent note per account and patient, deleted when the note is added or after 72 hours.
 
 3. **Appointments** (`appointments` table):
    - Fields: `id`, `patient_id` (FK), `doctor_id` (FK), `appointment_date`, `start_time` (30-minute intervals), `status` (`SCHEDULED`, `COMPLETED`, `PAID`, `CANCELLED`), `payment_method`, `ailment`.

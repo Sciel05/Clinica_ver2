@@ -9,6 +9,7 @@
 -- Clinic records are permanent, so it cannot delete them either, and medical history can only be added to:
 --   patients, appointments, payments, reversal_requests   SELECT, INSERT, UPDATE
 --   patient_medical_history            SELECT, INSERT
+-- Unsent notes (note_drafts) are not records yet, and it must be able to delete them.
 -- A new table needs a block here, or the application cannot touch it.
 
 SET @sql = CONCAT('GRANT SELECT ON `', DATABASE(), '`.`schema_version` TO ''clinica_app''@''%''');
@@ -62,6 +63,11 @@ EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
 SET @sql = CONCAT('GRANT SELECT, UPDATE ON `', DATABASE(), '`.`audit_chain_head` TO ''clinica_app''@''%''');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON `', DATABASE(), '`.`note_drafts` TO ''clinica_app''@''%''');
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;

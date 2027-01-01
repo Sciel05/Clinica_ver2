@@ -104,7 +104,7 @@ public abstract class IntegrationTestBase {
         if (ownerJdbc == null) {
             ownerJdbc = new JdbcTemplate(new SingleConnectionDataSource(testDbUrl, testDbOwner, testDbOwnerPassword, true));
         }
-        for (String table : List.of("reversal_requests", "payments", "appointments", "patient_medical_history", "patients", "users",
+        for (String table : List.of("note_drafts", "reversal_requests", "payments", "appointments", "patient_medical_history", "patients", "users",
                 "doctor_schedules", "doctors")) {
             ownerJdbc.update("DELETE FROM " + table);
         }

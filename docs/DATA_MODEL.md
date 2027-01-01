@@ -45,6 +45,16 @@ classes, and in the API contract — this is what keeps both sides in sync.
 
 Append-only: the application account may only SELECT and INSERT.
 
+## note_drafts
+A note a doctor is still typing. Not part of the record.
+
+| Column | Type | Notes |
+|---|---|---|
+| user_id | BIGINT, FK → users | with `patient_id` the primary key: one draft per account and patient |
+| patient_id | BIGINT, FK → patients | |
+| text | TEXT | up to 2000 characters, like a note |
+| saved_at | DATETIME(3) | UTC; deleted 72 hours after this |
+
 ## appointments
 | Column | Type | Notes |
 |---|---|---|

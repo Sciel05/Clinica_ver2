@@ -3,10 +3,13 @@ package com.clinica.controller.patient;
 import com.clinica.dto.patient.ClinicalPatientResponse;
 import com.clinica.dto.patient.MedicalBackgroundRequest;
 import com.clinica.dto.patient.MedicalHistoryRequest;
+import com.clinica.dto.patient.NoteDraftRequest;
+import com.clinica.dto.patient.NoteDraftResponse;
 import com.clinica.dto.patient.PatientRequest;
 import com.clinica.dto.patient.PatientResponse;
 import com.clinica.model.user.Role;
 import com.clinica.security.AuthUser;
+import com.clinica.service.patient.NoteDraftService;
 import com.clinica.service.patient.PatientService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -33,8 +36,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class PatientController {
 
     private final PatientService patientService;
+    private final NoteDraftService drafts;
 
-    public PatientController(PatientService patientService) {
+    public PatientController(PatientService patientService, NoteDraftService drafts) {
+        this.drafts = drafts;
         this.patientService = patientService;
     }
 
@@ -70,6 +75,20 @@ public class PatientController {
             @Valid @RequestBody MedicalHistoryRequest body) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(patientService.addMedicalHistory(caller, id, body.entry()));
+    }
+
+    /** The caller's own unsent note. Empty when there is none. */
+    @GetMapping("/{id}/note-draft")
+    @PreAuthorize("hasRole('DOCTOR')")
+    public NoteDraftResponse openDraft(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id) {
+        return drafts.open(caller, id);
+    }
+
+    @PutMapping("/{id}/note-draft")
+    @PreAuthorize("hasRole('DOCTOR')")
+    public NoteDraftResponse saveDraft(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id,
+                                       @Valid @RequestBody NoteDraftRequest body) {
+        return drafts.save(caller, id, body.text());
     }
 
     @PutMapping("/{id}/medical-background")

@@ -88,6 +88,8 @@ class AccessMatrixTest extends IntegrationTestBase {
         EXPECTED.put("PATCH /api/patients/{id}/restore", FRONT_DESK);
         EXPECTED.put("POST /api/patients/{id}/history", DOCTOR_ONLY);
         EXPECTED.put("PUT /api/patients/{id}/medical-background", DOCTOR_ONLY);
+        EXPECTED.put("GET /api/patients/{id}/note-draft", DOCTOR_ONLY);
+        EXPECTED.put("PUT /api/patients/{id}/note-draft", DOCTOR_ONLY);
 
         EXPECTED.put("GET /api/doctors", FRONT_DESK_OR_DOCTOR);
         EXPECTED.put("POST /api/doctors", FRONT_DESK);

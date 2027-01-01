@@ -113,6 +113,8 @@ public class SecurityConfig {
                                 .hasRole("RECEPTIONIST")
                         .requestMatchers(HttpMethod.POST, "/api/patients/{id}/history").hasRole("DOCTOR")
                         .requestMatchers(HttpMethod.PUT, "/api/patients/{id}/medical-background").hasRole("DOCTOR")
+                        .requestMatchers(HttpMethod.GET, "/api/patients/{id}/note-draft").hasRole("DOCTOR")
+                        .requestMatchers(HttpMethod.PUT, "/api/patients/{id}/note-draft").hasRole("DOCTOR")
                         .requestMatchers(HttpMethod.GET, "/api/doctors").hasAnyRole("RECEPTIONIST", "DOCTOR")
                         .requestMatchers(HttpMethod.POST, "/api/doctors").hasRole("RECEPTIONIST")
                         .requestMatchers(HttpMethod.PUT, "/api/doctors/{id}").hasRole("RECEPTIONIST")
