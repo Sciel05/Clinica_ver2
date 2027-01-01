@@ -39,17 +39,13 @@ class PermanentRecordsTest extends IntegrationTestBase {
                 json.writeValueAsString(java.util.Map.of("background", text)));
     }
 
-    private ResultActions reverse(long paymentId, String type) throws Exception {
-        return post(rita, "/api/payments/" + paymentId + "/reverse", "{\"type\":\"" + type + "\",\"reason\":\"wrong amount\"}");
+    /** A void or refund needs two people since F8: rita asks, the admin approves. */
+    private ResultActions ask(long paymentId, String type) throws Exception {
+        return post(rita, "/api/payments/" + paymentId + "/reversal-requests", "{\"type\":\"" + type + "\",\"reason\":\"wrong amount\"}");
     }
 
-    /** A refund needs two people since F8: rita asks, the admin approves. */
-    private long requestRefund(long paymentId) throws Exception {
-        return body(post(rita, "/api/payments/" + paymentId + "/refund-requests", "{\"reason\":\"wrong amount\"}")).get("id").asLong();
-    }
-
-    private ResultActions approve(long refundRequestId) throws Exception {
-        return post(admin, "/api/admin/refund-requests/" + refundRequestId + "/approve", null);
+    private ResultActions approve(long requestId) throws Exception {
+        return post(admin, "/api/admin/reversal-requests/" + requestId + "/approve", null);
     }
 
     private long pay(Appointment a) throws Exception {
@@ -241,17 +237,18 @@ class PermanentRecordsTest extends IntegrationTestBase {
         patch(rita, apptA1, "complete", null);
         long first = pay(apptA1);
         assertThat(status(patch(rita, apptA1, "cancel", CANCEL))).as("still paid").isEqualTo(409);
-        JsonNode voided = body(reverse(first, "VOID"));
+        approve(body(ask(first, "VOID")).get("id").asLong());
+        JsonNode voided = body(get(rita, "/api/payments")).get(0);
         assertThat(voided.get("status").asText()).isEqualTo("VOID");
         assertThat(voided.get("amount").asDouble()).isEqualTo(500);
         assertThat(voided.get("reversalReason").asText()).isEqualTo("wrong amount");
-        assertThat(voided.get("reversedBy").asText()).isEqualTo(rita.getFullName());
+        assertThat(voided.get("reversedBy").asText()).isEqualTo(admin.getFullName());
         assertThat(voided.get("reversedAt").isNull()).isFalse();
-        assertThat(status(reverse(first, "VOID"))).isEqualTo(409);
+        assertThat(status(ask(first, "VOID"))).isEqualTo(409);
         assertThat(appointments.findById(apptA1.getId()).orElseThrow().getStatus()).isEqualTo(AppointmentStatus.COMPLETED);
 
         long second = pay(apptA1);
-        assertThat(body(approve(requestRefund(second))).get("status").asText()).isEqualTo("APPROVED");
+        assertThat(body(approve(body(ask(second, "REFUND")).get("id").asLong())).get("status").asText()).isEqualTo("APPROVED");
         assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE id = ?", String.class, second)).isEqualTo("REFUNDED");
         assertThat(status(patch(rita, apptA1, "cancel", CANCEL))).isEqualTo(200);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payments WHERE appointment_id = ?", Long.class, apptA1.getId())).isEqualTo(2);
@@ -266,7 +263,7 @@ class PermanentRecordsTest extends IntegrationTestBase {
         assertThat(together(List.of(payment, payment))).containsExactly(201, 409);
         long id = jdbc.queryForObject("SELECT id FROM payments WHERE appointment_id = ?", Long.class, apptA1.getId());
         long before = auditCount("REFUND_APPROVED");
-        long refund = requestRefund(id);
+        long refund = body(ask(id, "REFUND")).get("id").asLong();
         assertThat(together(List.of(() -> status(approve(refund)), () -> status(approve(refund))))).containsExactly(200, 409);
         assertThat(auditCount("REFUND_APPROVED") - before).isEqualTo(1);
     }

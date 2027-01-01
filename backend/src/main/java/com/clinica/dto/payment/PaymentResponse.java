@@ -11,5 +11,5 @@ public record PaymentResponse(
         Integer installmentMonths,
         String gatewayName, String gatewayReference,
         String recordedBy, Instant reversedAt, String reversedBy, String reversalReason,
-        String refundStatus) { // of the latest refund request: PENDING, APPROVED, REJECTED, or null
+        String requestType, String requestStatus) { // the latest void or refund request, or null
 }

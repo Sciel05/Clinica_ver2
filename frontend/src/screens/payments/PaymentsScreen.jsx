@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getAppointments } from "../../api/appointments.js";
-import { getPayments, recordPayment, requestRefund, voidPayment } from "../../api/payments.js";
+import { getPayments, recordPayment, requestReversal } from "../../api/payments.js";
 import { askReason } from "../../utils/visits.js";
 import LoadingSpinner from "../../components/LoadingSpinner.jsx";
 import ErrorBanner from "../../components/ErrorBanner.jsx";
@@ -141,12 +141,12 @@ export default function PaymentsScreen() {
   const handleReverse = async (payment, type) => {
     const question =
       type === "VOID"
-        ? "Void this payment? Use this when it was recorded by mistake."
-        : "Request a refund? An administrator must approve it first. Do not return the money or write medical details here.";
-    const reason = askReason(type === "VOID" ? `${question} It stays on record.` : question);
+        ? "Ask to void this payment? Use this when it was recorded by mistake."
+        : "Ask to refund this payment? Do not return the money until it is approved.";
+    const reason = askReason(`${question} An administrator must approve it first. Leave out medical details.`);
     if (!reason) return;
     try {
-      await (type === "VOID" ? voidPayment(payment.id, reason) : requestRefund(payment.id, reason));
+      await requestReversal(payment.id, type, reason);
       fetchAllData();
     } catch (err) {
       setError(err.message);
@@ -400,13 +400,13 @@ export default function PaymentsScreen() {
                     <td>{p.paidAt ? new Date(p.paidAt).toLocaleString() : "—"}</td>
                     <td>{p.recordedBy ?? "Unknown"}</td>
                     <td>
-                      {p.status === "PAID" && p.refundStatus === "PENDING" ? (
-                        <small>Refund waiting for approval</small>
+                      {p.status === "PAID" && p.requestStatus === "PENDING" ? (
+                        <small>{p.requestType === "VOID" ? "Void" : "Refund"} waiting for approval</small>
                       ) : p.status === "PAID" ? (
                         <>
-                          <button type="button" className="secondary-btn-sm" onClick={() => handleReverse(p, "VOID")}>Void</button>{" "}
+                          <button type="button" className="secondary-btn-sm" onClick={() => handleReverse(p, "VOID")}>Request void</button>{" "}
                           <button type="button" className="secondary-btn-sm" onClick={() => handleReverse(p, "REFUND")}>Request refund</button>
-                          {p.refundStatus === "REJECTED" && <div><small>Last refund request was rejected</small></div>}
+                          {p.requestStatus === "REJECTED" && <div><small>Last {p.requestType.toLowerCase()} request was rejected</small></div>}
                         </>
                       ) : p.reversedAt ? (
                         <small>

@@ -15,7 +15,7 @@ or standard, and none of these ideas is new by itself.
 | F5 | A future visit could be marked completed | Only a visit that has started can be |
 | F6 | A wrong payment could only be deleted | It is voided or refunded, and stays on record |
 | F7 | Someone controlling the database could rebuild the audit log unnoticed | Hashes need a key kept outside the database, and a checkpoint can be kept elsewhere |
-| F8 | One receptionist could refund a payment alone | A receptionist requests, a different person (admin) approves |
+| F8 | One receptionist could void or refund a payment alone | A receptionist requests, a different person (admin) approves |
 
 ## F1. Who wrote a medical note, and when (playbook phase 1)
 - **Problem:** `patient_medical_history` held only text, so nobody could tell who wrote an entry or when.
@@ -56,9 +56,9 @@ or standard, and none of these ideas is new by itself.
 
 ## F6. Payments are reversed, not deleted (phase 6)
 - **Problem:** a mistaken payment could only disappear together with its visit. "Received by" was a typed name that could be anyone's.
-- **Change:** *void* (recorded by mistake) or *refund* (money returned, since F8 only with approval), each with who, when and why. The original row keeps its amount and references. Every new payment also stores the signed-in user. Sending the same payment or refund twice counts once.
+- **Change:** *void* (recorded by mistake) or *refund* (money returned), since F8 only with approval, each with who, when and why. The original row keeps its amount and references. Every new payment also stores the signed-in user. Sending the same payment or refund twice counts once.
 - **Why:** a payment record is only useful as evidence if changes to it can be traced to a person.
-- **Limit:** refunds now need two people (F8), but **one receptionist can still record and void a payment alone**. Partial refunds are not supported, and the system only records a refund, it moves no money.
+- **Limit:** voids and refunds now need two people (F8). Partial refunds are not supported, and the system only records a refund, it moves no money.
 - **Tests:** `aPaymentIsReversedNotDeleted`, `repeatedSubmissionsCountOnce`, `aPaymentStoresTheSignedInReceptionist`.
 
 ## F7. The audit log needs a key to forge (phase 7)
@@ -80,21 +80,23 @@ or standard, and none of these ideas is new by itself.
 - **The key must not change or be lost:** the existing log would no longer verify. Changing it is not supported.
 - **Tests:** `AuditChainKeyTest`, and `AuditIntegrityTest` on a real database. A failed audit write still cancels the action (`AuditFailClosedTest`).
 
-## F8. A refund needs two people
-- **Problem:** the receptionist who took a payment could also mark it refunded, so one person could take the money and make the record look correct.
-- **Change:** a receptionist can only *request* a refund, with a reason. An admin approves or rejects. The payment stays `PAID` until approval. The old direct refund is refused.
-- **Who cannot decide:** the person who requested the refund, and the person who recorded the payment. This covers rejecting as well as approving; applying it to rejecting is our addition.
-- **Decided once, one at a time:** the payment's rows are locked while a request or decision is handled, so simultaneous calls run one after the other. The database also refuses a second pending request and a decision by the requester. After a rejection a new request is allowed. A payment cannot be voided while its refund is pending.
+## F8. A void or refund needs two people
+- **Problem:** the receptionist who took a payment could also void or refund it, so one person could take the money and make the record look correct.
+- **Change:** a receptionist can only *request* a void or refund, with a reason. An admin approves or rejects. The payment stays `PAID` until approval. The old one-person endpoint is gone.
+- **Why both:** refunds were changed first. With voids left open, someone could keep the cash and void the payment instead, so the control on refunds alone could be walked around.
+- **Who cannot decide:** the person who made the request, and the person who recorded the payment. This covers rejecting as well as approving; applying it to rejecting is our addition.
+- **Decided once, one at a time:** the payment's rows are locked while a request or decision is handled, so simultaneous calls run one after the other. The database also refuses a second pending request and a decision by the requester. A payment has one pending request, void or refund. After a rejection a new one is allowed.
 - **Why:** NIST SP 800-53 AC-5 (separation of duties) describes dividing duties so that abuse needs more than one person.
+- **Cost:** a wrongly typed payment can no longer be corrected by the front desk alone. Until an admin approves the void, the visit cannot get a correct payment or be cancelled.
 - **Admin sees** the amount, method, staff names and the reason, and no patient name. The reason is typed freely, so staff must keep medical details out of it. It is not copied to the audit log.
-- **Audit:** `REFUND_REQUESTED`, `REFUND_APPROVED`, `REFUND_REJECTED` (the last two name both people), `REFUND_BLOCKED`. Someone without the role is stopped earlier and logged as `ACCESS_DENIED`. Refunds from before this change appear as `PAYMENT_REFUNDED`.
+- **Audit:** `VOID_` or `REFUND_` followed by `REQUESTED`, `APPROVED`, `REJECTED` (the last two name both people) or `BLOCKED`. Someone without the role is stopped earlier and logged as `ACCESS_DENIED`. Voids and refunds from before this change appear as `PAYMENT_VOIDED` and `PAYMENT_REFUNDED`.
 - **Limits:**
-  - **Voiding still takes one person.** A receptionist who kept the cash could void the payment instead. This control covers refunds only.
   - Two people who cooperate can get around it, and so can one person with two accounts. An admin can create accounts.
+  - It cannot catch cash that was taken and never recorded.
   - Payments with no recorded user (older ones, or from the online gateway) can only be checked against the requester.
   - A clinic whose only admin recorded the payment needs a second admin.
   - The system records the refund; it does not move money.
-- **Tests:** `RefundApprovalTest`, `AccessMatrixTest`, `AuditCompletenessTest`.
+- **Tests:** `ReversalApprovalTest`, `AccessMatrixTest`, `AuditCompletenessTest`.
 
 ## Not done
 - **Separate migration step.** The playbook asks for schema changes to be separate from application startup. They still run at startup, as the owner account. The running application uses an account that cannot change tables, but the owner password is still in the application's environment.

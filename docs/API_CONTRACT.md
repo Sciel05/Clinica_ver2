@@ -79,10 +79,9 @@ access window (90 days after to 7 days before).
 | Method | Endpoint | Body | Success | Notes |
 |---|---|---|---|---|
 | POST | `/appointments/{id}/payment` | `{amount, method, [receivedBy], [cardLast4], [approvalCode], [gcashReference], [installmentMonths]}` | 201 + Payment | manual payment recording; 404 no such appointment, 409 already paid, 400 invalid |
-| POST | `/payments/{id}/reverse` | `{type, reason}` | 200 + Payment | `type` is `VOID` (mistake); the appointment goes back to COMPLETED; 409 if already reversed or a refund is pending; `REFUND` is refused with 403 |
-| POST | `/payments/{id}/refund-requests` | `{reason}` | 201 + RefundRequest | receptionist; `PENDING`, the payment does not change; 409 if not `PAID` or a request is already pending |
-| GET | `/admin/refund-requests` | — | 200 + RefundRequest[] | admin; newest first |
-| POST | `/admin/refund-requests/{id}/approve`, `/reject` | — | 200 + RefundRequest | admin; 403 for the requester or whoever recorded the payment; 409 if already decided. Approving sets the payment to `REFUNDED` and the appointment to COMPLETED |
+| POST | `/payments/{id}/reversal-requests` | `{type, reason}` | 201 + ReversalRequest | receptionist; `type` is `VOID` (mistake) or `REFUND` (money returned); `PENDING`, the payment does not change; 409 if not `PAID` or a request is already pending |
+| GET | `/admin/reversal-requests` | — | 200 + ReversalRequest[] | admin; newest first |
+| POST | `/admin/reversal-requests/{id}/approve`, `/reject` | — | 200 + ReversalRequest | admin; 403 for the requester or whoever recorded the payment; 409 if already decided. Approving sets the payment to `VOID` or `REFUNDED` and the appointment to COMPLETED |
 | GET | `/payments` | — | 200 + Payment[] | list all payments, reversed ones included |
 | POST | `/appointments/{id}/paymongo-checkout` | — | 200 + `{checkoutUrl}` | creates hosted PayMongo Checkout Session |
 | POST | `/webhooks/paymongo` | PayMongo Event JSON | 200 | receives PayMongo webhook event (async/idempotent) |
@@ -93,14 +92,14 @@ access window (90 days after to 7 days before).
   "status": "PAID", "paidAt": "2026-10-02T10:15:00",
   "receivedBy": "Ana", "cardLast4": null, "approvalCode": null, "gcashReference": null,
   "installmentMonths": null, "gatewayName": null, "gatewayReference": null,
-  "recordedBy": "Ana Lim", "reversedAt": null, "reversedBy": null, "reversalReason": null, "refundStatus": null }
+  "recordedBy": "Ana Lim", "reversedAt": null, "reversedBy": null, "reversalReason": null, "requestType": null, "requestStatus": null }
 ```
-`refundStatus` is that of the latest refund request: `PENDING`, `APPROVED`, `REJECTED`, or `null`.
+`requestType` (`VOID`, `REFUND`) and `requestStatus` (`PENDING`, `APPROVED`, `REJECTED`) describe the latest void or refund request, or are `null`.
 
-**RefundRequest** shape (`canDecide`: whether the caller may decide it):
+**ReversalRequest** shape (`canDecide`: whether the caller may decide it):
 ```json
 { "id": 1, "paymentId": 1, "appointmentId": 1, "amount": 800.00, "method": "CASH",
-  "reason": "Charged twice", "status": "PENDING", "recordedBy": "Ana Lim",
+  "type": "REFUND", "reason": "Charged twice", "status": "PENDING", "recordedBy": "Ana Lim",
   "requestedBy": "Ana Lim", "requestedAt": "2026-10-02T02:20:00Z",
   "decidedBy": null, "decidedAt": null, "canDecide": true }
 ```

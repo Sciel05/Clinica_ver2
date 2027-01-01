@@ -12,13 +12,13 @@ const STATUS_CLASS = {
 const manila = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" });
 const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
 
-/** The second person of a refund. The server checks who may decide; canDecide only hides the buttons. */
-export default function RefundsScreen() {
+/** The second person of a void or refund. The server checks who may decide; canDecide only hides the buttons. */
+export default function ReversalsScreen() {
   const [requests, setRequests] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => adminApi.listRefundRequests().then(setRequests), []);
+  const load = useCallback(() => adminApi.listReversalRequests().then(setRequests), []);
 
   useEffect(() => {
     load().catch((err) => setError(err.message));
@@ -27,13 +27,15 @@ export default function RefundsScreen() {
   async function decide(request, decision) {
     const question =
       decision === "approve"
-        ? `Approve the refund of ${peso.format(request.amount)}? The payment will be marked as refunded.`
-        : "Reject this refund request? The payment stays paid.";
+        ? `Approve the ${request.type.toLowerCase()} of ${peso.format(request.amount)}? The payment will be marked as ${
+            request.type === "VOID" ? "void" : "refunded"
+          }.`
+        : `Reject this ${request.type.toLowerCase()} request? The payment stays paid.`;
     if (!window.confirm(`${question} This decision is final.`)) return;
     setBusy(true);
     setError(null);
     try {
-      await adminApi.decideRefund(request.id, decision);
+      await adminApi.decideReversal(request.id, decision);
     } catch (err) {
       setError(err.message);
     }
@@ -50,21 +52,22 @@ export default function RefundsScreen() {
       <div className="dash-card">
         <div className="dash-card-header">
           <div className="dash-card-header-left">
-            <h3 className="dash-card-title">Refund requests</h3>
+            <h3 className="dash-card-title">Void and refund requests</h3>
             <span className="section-subtext">
-              You cannot decide a refund you requested, or one for a payment you recorded.
+              Void: recorded by mistake. Refund: money given back. You cannot decide one you requested, or one for a payment you recorded.
             </span>
           </div>
         </div>
 
         {requests.length === 0 ? (
-          <p className="empty-notice">No refund requests.</p>
+          <p className="empty-notice">No void or refund requests.</p>
         ) : (
           <div className="table-responsive">
             <table className="dash-table" style={{ minWidth: 900 }}>
               <thead>
                 <tr>
                   <th>Visit</th>
+                  <th>Request</th>
                   <th>Amount</th>
                   <th>Method</th>
                   <th>Recorded By</th>
@@ -78,6 +81,7 @@ export default function RefundsScreen() {
                 {requests.map((r) => (
                   <tr key={r.id}>
                     <td>#{r.appointmentId}</td>
+                    <td>{r.type === "VOID" ? "Void" : "Refund"}</td>
                     <td>{peso.format(r.amount)}</td>
                     <td>{r.method}</td>
                     <td>{r.recordedBy ?? "Unknown"}</td>

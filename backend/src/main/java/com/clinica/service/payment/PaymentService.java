@@ -1,11 +1,8 @@
 package com.clinica.service.payment;
 
-import com.clinica.config.ClinicTime;
 import com.clinica.dto.payment.PaymentRequest;
 import com.clinica.dto.payment.PaymentResponse;
-import com.clinica.dto.payment.ReversePaymentRequest;
 import com.clinica.exception.InvalidRecordDataException;
-import com.clinica.exception.RefundBlockedException;
 import com.clinica.exception.ResourceInUseException;
 import com.clinica.exception.ResourceNotFoundException;
 import com.clinica.model.appointment.Appointment;
@@ -14,11 +11,11 @@ import com.clinica.model.appointment.AppointmentStatus;
 import com.clinica.model.payment.Payment;
 import com.clinica.model.payment.PaymentMethod;
 import com.clinica.model.payment.PaymentStatus;
-import com.clinica.model.payment.RefundStatus;
+import com.clinica.model.payment.ReversalRequest;
 import com.clinica.model.user.User;
 import com.clinica.repository.appointment.AppointmentRepository;
 import com.clinica.repository.payment.PaymentRepository;
-import com.clinica.repository.payment.RefundRequestRepository;
+import com.clinica.repository.payment.ReversalRequestRepository;
 import com.clinica.repository.user.UserRepository;
 import com.clinica.security.AuthUser;
 import com.clinica.service.audit.Actor;
@@ -30,7 +27,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,18 +42,14 @@ public class PaymentService {
     private final AppointmentRepository appointmentRepository;
     private final AuditService audit;
     private final UserRepository users;
-    private final ClinicTime time;
-    private final RefundRequestRepository refundRequests;
-    private final RefundService refunds;
+    private final ReversalRequestRepository reversalRequests;
 
     public PaymentService(PaymentRepository paymentRepository,
                           AppointmentRepository appointmentRepository,
-                          AuditService audit, UserRepository users, ClinicTime time,
-                          RefundRequestRepository refundRequests, RefundService refunds) {
-        this.refundRequests = refundRequests;
-        this.refunds = refunds;
+                          AuditService audit, UserRepository users,
+                          ReversalRequestRepository reversalRequests) {
+        this.reversalRequests = reversalRequests;
         this.users = users;
-        this.time = time;
         this.paymentRepository = paymentRepository;
         this.appointmentRepository = appointmentRepository;
         this.audit = audit;
@@ -93,35 +85,6 @@ public class PaymentService {
         audit.record("PAYMENT_RECORDED", AuditOutcome.SUCCESS, Actor.of(caller), "APPOINTMENT",
                 appointmentId.toString(), Map.of("method", request.method().name()));
         return toResponses(List.of(saved)).get(0);
-    }
-
-    /**
-     * POST /payments/{id}/reverse: voids a payment recorded by mistake. The original row keeps its amount, method and
-     * references; the appointment goes back to COMPLETED, so a correct payment can be recorded or the visit cancelled.
-     * Refunds go through RefundService.
-     */
-    @Transactional(noRollbackFor = RefundBlockedException.class)
-    public PaymentResponse reversePayment(AuthUser caller, Long paymentId, ReversePaymentRequest request) {
-        Long appointmentId = paymentRepository.findAppointmentIdOf(paymentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
-        Appointment appointment = appointmentRepository.findByIdForUpdate(appointmentId).orElseThrow();
-        Payment payment = paymentRepository.findByIdForUpdate(paymentId).orElseThrow();
-        if (payment.getStatus() != PaymentStatus.PAID) {
-            throw new ResourceInUseException("This payment has already been voided or refunded.");
-        }
-        if (request.type() == ReversePaymentRequest.Type.REFUND) {
-            throw refunds.blocked(caller, payment, "REFUND", "DIRECT_REFUND", HttpStatus.FORBIDDEN,
-                    "A refund must be requested and then approved by an administrator.");
-        }
-        if (refundRequests.findPendingForUpdate(paymentId).isPresent()) {
-            throw refunds.blocked(caller, payment, "VOID", "REFUND_PENDING", HttpStatus.CONFLICT,
-                    "A refund of this payment is waiting for approval.");
-        }
-        payment.reverse(PaymentStatus.VOID, caller.id(), time.instant(), request.reason().trim());
-        appointment.setStatus(AppointmentStatus.COMPLETED);
-        audit.record("PAYMENT_VOIDED", AuditOutcome.SUCCESS, Actor.of(caller), "APPOINTMENT",
-                appointmentId.toString(), Map.of("paymentId", paymentId)); // the reason is free text: kept on the payment only
-        return toResponses(List.of(payment)).get(0);
     }
 
     /**
@@ -277,13 +240,13 @@ public class PaymentService {
         Set<Long> ids = payments.stream().flatMap(p -> Stream.of(p.getRecordedBy(), p.getReversedBy()))
                 .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
         Map<Long, String> names = users.findAllById(ids).stream().collect(Collectors.toMap(User::getId, User::getFullName));
-        Map<Long, RefundStatus> latestRefund = new HashMap<>();
-        refundRequests.findByPaymentIdInOrderById(payments.stream().map(Payment::getId).toList())
-                .forEach(r -> latestRefund.put(r.getPayment().getId(), r.getStatus()));
-        return payments.stream().map(p -> toResponse(p, names, latestRefund.get(p.getId()))).toList();
+        Map<Long, ReversalRequest> latest = new HashMap<>();
+        reversalRequests.findByPaymentIdInOrderById(payments.stream().map(Payment::getId).toList())
+                .forEach(r -> latest.put(r.getPayment().getId(), r));
+        return payments.stream().map(p -> toResponse(p, names, latest.get(p.getId()))).toList();
     }
 
-    private PaymentResponse toResponse(Payment payment, Map<Long, String> names, RefundStatus refundStatus) {
+    private PaymentResponse toResponse(Payment payment, Map<Long, String> names, ReversalRequest request) {
         return new PaymentResponse(
                 payment.getId(),
                 payment.getAppointment().getId(),
@@ -302,7 +265,8 @@ public class PaymentService {
                 payment.getReversedAt(),
                 payment.getReversedBy() == null ? null : names.get(payment.getReversedBy()),
                 payment.getReversalReason(),
-                refundStatus == null ? null : refundStatus.name()
+                request == null ? null : request.getType().name(),
+                request == null ? null : request.getStatus().name()
         );
     }
 }

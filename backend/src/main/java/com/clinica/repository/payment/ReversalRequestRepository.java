@@ -1,6 +1,6 @@
 package com.clinica.repository.payment;
 
-import com.clinica.model.payment.RefundRequest;
+import com.clinica.model.payment.ReversalRequest;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
@@ -10,22 +10,22 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface RefundRequestRepository extends JpaRepository<RefundRequest, Long> {
+public interface ReversalRequestRepository extends JpaRepository<ReversalRequest, Long> {
 
     /** Locking read: sees a request another transaction just committed. Lock the appointment first. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select r from RefundRequest r where r.payment.id = :paymentId and r.status = com.clinica.model.payment.RefundStatus.PENDING")
-    Optional<RefundRequest> findPendingForUpdate(@Param("paymentId") Long paymentId);
+    @Query("select r from ReversalRequest r where r.payment.id = :paymentId and r.status = com.clinica.model.payment.ReversalStatus.PENDING")
+    Optional<ReversalRequest> findPendingForUpdate(@Param("paymentId") Long paymentId);
 
     /** Locking read: sees a decision another transaction just committed. Lock the appointment first. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select r from RefundRequest r where r.id = :id")
-    Optional<RefundRequest> findByIdForUpdate(@Param("id") Long id);
+    @Query("select r from ReversalRequest r where r.id = :id")
+    Optional<ReversalRequest> findByIdForUpdate(@Param("id") Long id);
 
-    @Query("select r.payment.id from RefundRequest r where r.id = :id")
+    @Query("select r.payment.id from ReversalRequest r where r.id = :id")
     Optional<Long> findPaymentIdOf(@Param("id") Long id);
 
-    List<RefundRequest> findByPaymentIdInOrderById(Collection<Long> paymentIds);
+    List<ReversalRequest> findByPaymentIdInOrderById(Collection<Long> paymentIds);
 
-    List<RefundRequest> findAllByOrderByIdDesc();
+    List<ReversalRequest> findAllByOrderByIdDesc();
 }

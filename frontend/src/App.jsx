@@ -10,7 +10,7 @@ import AppointmentList from "./screens/appointments/AppointmentList.jsx";
 import PaymentsScreen from "./screens/payments/PaymentsScreen.jsx";
 import UsersScreen from "./screens/admin/UsersScreen.jsx";
 import AuditLogScreen from "./screens/admin/AuditLogScreen.jsx";
-import RefundsScreen from "./screens/admin/RefundsScreen.jsx";
+import ReversalsScreen from "./screens/admin/ReversalsScreen.jsx";
 import LoginScreen from "./screens/auth/LoginScreen.jsx";
 import ChangePasswordScreen from "./screens/auth/ChangePasswordScreen.jsx";
 import SetupAuthenticatorScreen from "./screens/auth/SetupAuthenticatorScreen.jsx";
@@ -24,7 +24,7 @@ const SCREENS = {
   payments: PaymentsScreen,
   admin: UsersScreen,
   audit: AuditLogScreen,
-  refunds: RefundsScreen,
+  reversals: ReversalsScreen,
 };
 
 export default function App() {

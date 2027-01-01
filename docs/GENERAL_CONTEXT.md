@@ -107,10 +107,9 @@ ClinicSystem/
 | | `PATCH` | `/api/appointments/{id}/complete` | Mark appointment as COMPLETED |
 | | `PATCH` | `/api/appointments/{id}/cancel` | Cancel an appointment (kept on record) |
 | **Payments** | `POST` | `/api/appointments/{id}/payment` | Record manual payment (`amount`, `method`, details) |
-| | `POST` | `/api/payments/{id}/reverse` | Void a payment (kept on record) |
-| | `POST` | `/api/payments/{id}/refund-requests` | Request a refund (an admin must approve) |
-| | `GET` | `/api/admin/refund-requests` | List refund requests (admin) |
-| | `POST` | `/api/admin/refund-requests/{id}/approve`, `/reject` | Decide a refund (admin, a different person) |
+| | `POST` | `/api/payments/{id}/reversal-requests` | Request a void or refund (an admin must approve) |
+| | `GET` | `/api/admin/reversal-requests` | List void and refund requests (admin) |
+| | `POST` | `/api/admin/reversal-requests/{id}/approve`, `/reject` | Decide a void or refund (admin, a different person) |
 | | `GET` | `/api/payments` | List all payment transactions |
 | | `POST` | `/api/appointments/{id}/paymongo-checkout` | Create hosted PayMongo checkout session |
 | | `POST` | `/api/webhooks/paymongo` | PayMongo asynchronous webhook event receiver |

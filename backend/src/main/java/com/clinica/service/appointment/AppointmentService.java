@@ -195,7 +195,7 @@ public class AppointmentService {
             throw new InvalidRecordDataException("Appointment is already cancelled.");
         }
         if (prior == AppointmentStatus.PAID) {
-            throw new ResourceInUseException("Void or refund the payment before cancelling this appointment.");
+            throw new ResourceInUseException("The payment must be voided or refunded, with an administrator's approval, before cancelling this appointment.");
         }
         Instant now = time.instant();
         appointment.cancel(caller.id(), now, reason.trim());

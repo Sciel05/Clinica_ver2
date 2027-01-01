@@ -220,27 +220,36 @@ class AuditCompletenessTest extends IntegrationTestBase {
                 row("PAYMENT_RECORDED", "SUCCESS", "rita", "APPOINTMENT", a1));
         expect("payment list", () -> get(rita, "/api/payments"), row("PAYMENT_LIST_VIEWED", "SUCCESS", "rita", null, null));
         String voidedId = jdbc.queryForObject("SELECT MAX(id) FROM payments", String.class);
-        expect("payment voided", () -> post(rita, "/api/payments/" + voidedId + "/reverse", "{\"type\":\"VOID\",\"reason\":\"typo\"}"),
-                row("PAYMENT_VOIDED", "SUCCESS", "rita", "APPOINTMENT", a1));
+        String voidPath = "/api/payments/" + voidedId + "/reversal-requests";
+        String typo = "{\"type\":\"VOID\",\"reason\":\"typo\"}";
+        expect("void requested", () -> post(rita, voidPath, typo), row("VOID_REQUESTED", "SUCCESS", "rita", "APPOINTMENT", a1));
+        expect("second void request blocked", () -> post(rita, voidPath, typo), row("VOID_BLOCKED", "DENIED", "rita", "APPOINTMENT", a1));
+        String voidToReject = jdbc.queryForObject("SELECT MAX(id) FROM reversal_requests", String.class);
+        expect("void rejected", () -> post(admin, "/api/admin/reversal-requests/" + voidToReject + "/reject", null),
+                row("VOID_REJECTED", "SUCCESS", "admin1", "APPOINTMENT", a1));
+        post(rita, voidPath, typo);
+        String voidToApprove = jdbc.queryForObject("SELECT MAX(id) FROM reversal_requests", String.class);
+        expect("void approved", () -> post(admin, "/api/admin/reversal-requests/" + voidToApprove + "/approve", null),
+                row("VOID_APPROVED", "SUCCESS", "admin1", "APPOINTMENT", a1));
         post(rita, "/api/appointments/" + a1 + "/payment", "{\"amount\":550,\"method\":\"CASH\",\"receivedBy\":\"Rita\"}");
         String refundedId = jdbc.queryForObject("SELECT MAX(id) FROM payments", String.class);
-        String refundPath = "/api/payments/" + refundedId + "/refund-requests";
-        String because = "{\"reason\":\"returned\"}";
-        expect("direct refund blocked", () -> post(rita, "/api/payments/" + refundedId + "/reverse", "{\"type\":\"REFUND\",\"reason\":\"returned\"}"),
-                row("REFUND_BLOCKED", "DENIED", "rita", "APPOINTMENT", a1));
+        String refundPath = "/api/payments/" + refundedId + "/reversal-requests";
+        String because = "{\"type\":\"REFUND\",\"reason\":\"returned\"}";
+        expect("old one-person endpoint", () -> post(rita, "/api/payments/" + refundedId + "/reverse", because),
+                row("ACCESS_DENIED", "DENIED", "rita", null, null));
         expect("refund requested", () -> post(rita, refundPath, because), row("REFUND_REQUESTED", "SUCCESS", "rita", "APPOINTMENT", a1));
         expect("second refund request blocked", () -> post(rita, refundPath, because), row("REFUND_BLOCKED", "DENIED", "rita", "APPOINTMENT", a1));
-        expect("refund list", () -> get(admin, "/api/admin/refund-requests"), row("REFUND_REQUEST_LIST_VIEWED", "SUCCESS", "admin1", null, null));
-        String toReject = jdbc.queryForObject("SELECT MAX(id) FROM refund_requests", String.class);
-        expect("refund decided by a receptionist", () -> post(rita, "/api/admin/refund-requests/" + toReject + "/approve", null),
+        expect("void and refund request list", () -> get(admin, "/api/admin/reversal-requests"), row("REVERSAL_REQUEST_LIST_VIEWED", "SUCCESS", "admin1", null, null));
+        String toReject = jdbc.queryForObject("SELECT MAX(id) FROM reversal_requests", String.class);
+        expect("refund decided by a receptionist", () -> post(rita, "/api/admin/reversal-requests/" + toReject + "/approve", null),
                 row("ACCESS_DENIED", "DENIED", "rita", null, null));
-        expect("refund rejected", () -> post(admin, "/api/admin/refund-requests/" + toReject + "/reject", null),
+        expect("refund rejected", () -> post(admin, "/api/admin/reversal-requests/" + toReject + "/reject", null),
                 row("REFUND_REJECTED", "SUCCESS", "admin1", "APPOINTMENT", a1));
         post(rita, refundPath, because);
-        String toApprove = jdbc.queryForObject("SELECT MAX(id) FROM refund_requests", String.class);
-        expect("refund approved", () -> post(admin, "/api/admin/refund-requests/" + toApprove + "/approve", null),
+        String toApprove = jdbc.queryForObject("SELECT MAX(id) FROM reversal_requests", String.class);
+        expect("refund approved", () -> post(admin, "/api/admin/reversal-requests/" + toApprove + "/approve", null),
                 row("REFUND_APPROVED", "SUCCESS", "admin1", "APPOINTMENT", a1));
-        expect("refund approved twice", () -> post(admin, "/api/admin/refund-requests/" + toApprove + "/approve", null),
+        expect("refund approved twice", () -> post(admin, "/api/admin/reversal-requests/" + toApprove + "/approve", null),
                 row("REFUND_BLOCKED", "DENIED", "admin1", "APPOINTMENT", a1));
         expect("appointment cancelled", () -> call(rita, HttpMethod.PATCH, "/api/appointments/" + apptB2.getId() + "/cancel",
                         "{\"reason\":\"patient asked\"}"),

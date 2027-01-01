@@ -9,9 +9,9 @@ export const adminApi = {
   verifyAuditChain: (checkpoint) =>
     checkpoint ? api.post("/admin/audit-logs/verify", checkpoint) : api.get("/admin/audit-logs/verify"),
   auditCheckpoint: () => api.post("/admin/audit-logs/checkpoint"),
-  listRefundRequests: () => api.get("/admin/refund-requests"),
+  listReversalRequests: () => api.get("/admin/reversal-requests"),
   // decision: "approve" | "reject"
-  decideRefund: (id, decision) => api.post(`/admin/refund-requests/${id}/${decision}`),
+  decideReversal: (id, decision) => api.post(`/admin/reversal-requests/${id}/${decision}`),
   doctorOptions: () => api.get("/admin/doctor-options"),
   // action: "disable" | "enable" | "unlock" | "reset-password" | "reset-mfa"
   userAction: (id, action) => api.post(`/admin/users/${id}/${action}`),

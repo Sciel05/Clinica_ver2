@@ -1,11 +1,10 @@
 package com.clinica.dto.payment;
 
+import com.clinica.model.payment.ReversalType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-/** VOID: recorded by mistake. REFUND is refused and logged: it needs a refund request and an admin's approval. */
-public record ReversePaymentRequest(@NotNull Type type, @NotBlank @Size(max = 255) String reason) {
-
-    public enum Type { VOID, REFUND }
+/** What a receptionist asks for; an admin decides it. */
+public record ReversePaymentRequest(@NotNull ReversalType type, @NotBlank @Size(max = 255) String reason) {
 }

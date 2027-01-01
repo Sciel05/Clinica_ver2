@@ -76,9 +76,9 @@ class AccessMatrixTest extends IntegrationTestBase {
         EXPECTED.put("GET /api/admin/audit-logs/verify", ADMIN_ONLY);
         EXPECTED.put("POST /api/admin/audit-logs/verify", ADMIN_ONLY);
         EXPECTED.put("POST /api/admin/audit-logs/checkpoint", ADMIN_ONLY);
-        EXPECTED.put("GET /api/admin/refund-requests", ADMIN_ONLY);
-        EXPECTED.put("POST /api/admin/refund-requests/{id}/approve", ADMIN_ONLY);
-        EXPECTED.put("POST /api/admin/refund-requests/{id}/reject", ADMIN_ONLY);
+        EXPECTED.put("GET /api/admin/reversal-requests", ADMIN_ONLY);
+        EXPECTED.put("POST /api/admin/reversal-requests/{id}/approve", ADMIN_ONLY);
+        EXPECTED.put("POST /api/admin/reversal-requests/{id}/reject", ADMIN_ONLY);
 
         EXPECTED.put("GET /api/patients", FRONT_DESK_OR_DOCTOR);
         EXPECTED.put("GET /api/patients/{id}", FRONT_DESK_OR_DOCTOR);
@@ -101,8 +101,7 @@ class AccessMatrixTest extends IntegrationTestBase {
         EXPECTED.put("PATCH /api/appointments/{id}/cancel", FRONT_DESK);
         EXPECTED.put("POST /api/appointments/{id}/payment", FRONT_DESK);
         EXPECTED.put("GET /api/payments", FRONT_DESK);
-        EXPECTED.put("POST /api/payments/{id}/reverse", FRONT_DESK);
-        EXPECTED.put("POST /api/payments/{id}/refund-requests", FRONT_DESK);
+        EXPECTED.put("POST /api/payments/{id}/reversal-requests", FRONT_DESK);
     }
 
     private static final AtomicInteger RUN = new AtomicInteger();
@@ -230,7 +229,7 @@ class AccessMatrixTest extends IntegrationTestBase {
         if (path.startsWith("/api/appointments/")) path = path.replace("{id}", String.valueOf(apptA1.getId()));
         if (path.startsWith("/api/doctors/")) path = path.replace("{id}", String.valueOf(doctorB.getId()));
         if (path.startsWith("/api/admin/users/")) path = path.replace("{id}", String.valueOf(rita.getId()));
-        if (path.startsWith("/api/payments/") || path.startsWith("/api/admin/refund-requests/")) path = path.replace("{id}", "999999"); // no payment in the fixture
+        if (path.startsWith("/api/payments/") || path.startsWith("/api/admin/reversal-requests/")) path = path.replace("{id}", "999999"); // no payment in the fixture
         if (path.equals("/api/appointments/availability")) path += "?date=2031-01-04";
         return path;
     }

@@ -559,10 +559,11 @@ PREPARE stmt FROM @ddl;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- A refund is requested by one person and decided by another. Only a pending request is active: one per payment.
-CREATE TABLE IF NOT EXISTS refund_requests (
+-- A void or refund is requested by one person and decided by another. Only a pending request is active: one per payment.
+CREATE TABLE IF NOT EXISTS reversal_requests (
     id             BIGINT AUTO_INCREMENT PRIMARY KEY,
     payment_id     BIGINT NOT NULL,
+    type           VARCHAR(10) NOT NULL,
     reason         VARCHAR(255) NOT NULL,
     status         VARCHAR(10) NOT NULL DEFAULT 'PENDING',
     requested_by   BIGINT NOT NULL,
@@ -571,9 +572,10 @@ CREATE TABLE IF NOT EXISTS refund_requests (
     decided_at     DATETIME(3) NULL,
     active_request TINYINT GENERATED ALWAYS AS (IF(status = 'PENDING', 1, NULL)) STORED,
     FOREIGN KEY (payment_id) REFERENCES payments(id),
-    CONSTRAINT uq_refund_requests_active UNIQUE (payment_id, active_request),
-    CONSTRAINT chk_refund_requests_status CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
-    CONSTRAINT chk_refund_requests_decision CHECK ((status = 'PENDING') = (decided_by IS NULL AND decided_at IS NULL)
+    CONSTRAINT uq_reversal_requests_active UNIQUE (payment_id, active_request),
+    CONSTRAINT chk_reversal_requests_type CHECK (type IN ('VOID', 'REFUND')),
+    CONSTRAINT chk_reversal_requests_status CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    CONSTRAINT chk_reversal_requests_decision CHECK ((status = 'PENDING') = (decided_by IS NULL AND decided_at IS NULL)
         AND (decided_by IS NULL) = (decided_at IS NULL)),
-    CONSTRAINT chk_refund_requests_second_person CHECK (decided_by IS NULL OR decided_by <> requested_by)
+    CONSTRAINT chk_reversal_requests_second_person CHECK (decided_by IS NULL OR decided_by <> requested_by)
 );

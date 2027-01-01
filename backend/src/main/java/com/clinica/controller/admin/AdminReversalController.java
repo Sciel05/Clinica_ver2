@@ -1,8 +1,8 @@
 package com.clinica.controller.admin;
 
-import com.clinica.dto.payment.RefundRequestResponse;
+import com.clinica.dto.payment.ReversalRequestResponse;
 import com.clinica.security.AuthUser;
-import com.clinica.service.payment.RefundService;
+import com.clinica.service.payment.ReversalService;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -12,30 +12,30 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The second person of a refund: ADMIN only, enforced here and in SecurityConfig. */
+/** The second person of a void or refund: ADMIN only, enforced here and in SecurityConfig. */
 @RestController
-@RequestMapping("/api/admin/refund-requests")
+@RequestMapping("/api/admin/reversal-requests")
 @PreAuthorize("hasRole('ADMIN')")
-public class AdminRefundController {
+public class AdminReversalController {
 
-    private final RefundService service;
+    private final ReversalService service;
 
-    public AdminRefundController(RefundService service) {
+    public AdminReversalController(ReversalService service) {
         this.service = service;
     }
 
     @GetMapping
-    public List<RefundRequestResponse> list(@AuthenticationPrincipal AuthUser caller) {
+    public List<ReversalRequestResponse> list(@AuthenticationPrincipal AuthUser caller) {
         return service.list(caller);
     }
 
     @PostMapping("/{id}/approve")
-    public RefundRequestResponse approve(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id) {
+    public ReversalRequestResponse approve(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id) {
         return service.approve(caller, id);
     }
 
     @PostMapping("/{id}/reject")
-    public RefundRequestResponse reject(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id) {
+    public ReversalRequestResponse reject(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id) {
         return service.reject(caller, id);
     }
 }
