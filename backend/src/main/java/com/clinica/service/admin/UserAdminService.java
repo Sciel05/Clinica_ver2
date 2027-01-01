@@ -148,6 +148,7 @@ public class UserAdminService {
     @Transactional
     public UserResponse enable(AuthUser caller, Long id) {
         User user = load(id);
+        checkDoctorLink(user.getRole(), user.getDoctorId(), user.getId()); // the database refuses it too (schema.sql)
         user.setEnabled(true);
         audit.record("USER_ENABLED", AuditOutcome.SUCCESS, Actor.of(caller), "USER", user.getId().toString(), null);
         return UserResponse.of(user);

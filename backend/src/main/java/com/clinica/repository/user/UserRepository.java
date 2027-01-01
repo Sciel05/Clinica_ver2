@@ -14,6 +14,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
 
+    List<User> findByRoleAndEnabledTrueAndDoctorIdIsNull(Role role);
+
     /** Row lock so concurrent guesses cannot race past the failed-attempt counter. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.username = :username")

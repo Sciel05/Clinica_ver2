@@ -361,6 +361,18 @@ CREATE TABLE IF NOT EXISTS users (
     CONSTRAINT chk_users_role CHECK (role IN ('ADMIN', 'RECEPTIONIST', 'DOCTOR'))
 );
 
+-- An enabled DOCTOR account must be linked to a doctor record (docs/SECURITY_SPEC.md 9.1). MySQL refuses a CHECK on
+-- doctor_id because of its ON DELETE SET NULL, so two triggers enforce it. They are single statements (Spring's script
+-- runner splits on semicolons, which rules out IF ... END IF): a bad row gets a role that chk_users_role rejects, so the
+-- statement fails with "Check constraint 'chk_users_role' is violated". Disabled accounts may be unlinked.
+-- MySQL does not fire triggers for foreign key actions, so deleting a doctor still works; an account left enabled that
+-- way is switched off at the next startup (UnlinkedDoctorAccountDisabler).
+DROP TRIGGER IF EXISTS users_doctor_link_insert;
+CREATE TRIGGER users_doctor_link_insert BEFORE INSERT ON users FOR EACH ROW SET NEW.role = IF(NEW.role = 'DOCTOR' AND NEW.enabled AND NEW.doctor_id IS NULL, 'UNLINKED_DOCTOR', NEW.role);
+
+DROP TRIGGER IF EXISTS users_doctor_link_update;
+CREATE TRIGGER users_doctor_link_update BEFORE UPDATE ON users FOR EACH ROW SET NEW.role = IF(NEW.role = 'DOCTOR' AND NEW.enabled AND NEW.doctor_id IS NULL, 'UNLINKED_DOCTOR', NEW.role);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id             BIGINT AUTO_INCREMENT PRIMARY KEY,
     occurred_at    DATETIME(3) NOT NULL,
