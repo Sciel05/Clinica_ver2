@@ -209,7 +209,7 @@ public class AuthService {
         }
         boolean locked = ++shadow.attempts >= MAX_FAILED_ATTEMPTS;
         if (locked) {
-            shadow.lockedUntil = now.plus(LOCK_DURATION);
+            shadow.lockedUntil = now.plus(LOCK_DURATION).truncatedTo(ChronoUnit.MILLIS); // same precision as a real account
         }
         return rejected(AuthFailedException.BAD_CREDENTIALS, shadow.attempts, locked);
     }
