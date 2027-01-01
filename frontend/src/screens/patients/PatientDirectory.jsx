@@ -572,7 +572,7 @@ export default function PatientDirectory() {
                       {backgroundDraft === null ? (
                         <>
                           <p>{selectedBackground ? selectedBackground : <span className="text-muted">No background recorded yet.</span>}</p>
-                          {currentBackground && <small className="text-muted">{byline(currentBackground)}</small>}
+                          {currentBackground && <small className="text-muted">{byline(currentBackground)}</small>}{" "}
                           <button type="button" className="secondary-btn-sm" onClick={() => setBackgroundDraft(selectedBackground || "")}>
                             {selectedBackground ? "Correct background" : "Add background"}
                           </button>
