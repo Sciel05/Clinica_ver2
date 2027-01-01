@@ -90,6 +90,19 @@ Named CHECK constraints (the database copy of the Java validation):
 - `chk_payments_method_details`: each payment method and payment mode (manual vs gateway) has exactly its required detail columns filled in; the others are null.
 - `chk_payments_installment`: installment_months is NULL, or 3/6/12 on a CARD payment of at least 10,000.00.
 
+## refund_requests
+| Column | Type | Notes |
+|---|---|---|
+| id | BIGINT | PK |
+| payment_id | BIGINT | FK -> payments(id) |
+| reason | VARCHAR(255) | required |
+| status | VARCHAR(10) | PENDING, APPROVED, REJECTED |
+| requested_by, requested_at | BIGINT, DATETIME(3) | signed-in receptionist |
+| decided_by, decided_at | BIGINT, DATETIME(3) | set exactly when no longer PENDING; never the requester |
+| active_request | TINYINT | generated: 1 while PENDING, else null. Unique with payment_id: one pending request per payment |
+
+Never deleted.
+
 Databases created before these columns and constraints existed are
 upgraded in place by guarded `ALTER` statements at the end of `schema.sql`
 (each checks `information_schema` first, so startup stays idempotent).

@@ -75,7 +75,8 @@ Clinica Management System
 | **Appointments** | `src/screens/appointments/AppointmentList.jsx` | `GET /api/appointments`<br>`GET /api/appointments/availability`<br>`POST /api/appointments`<br>`PATCH /api/appointments/{id}/complete`<br>`PATCH /api/appointments/{id}/cancel` | Schedule manager with live slot availability checker and booking modal. |
 | **Patients** | `src/screens/patients/PatientDirectory.jsx` | `GET /api/patients`<br>`POST /api/patients`<br>`PUT /api/patients/{id}`<br>`DELETE /api/patients/{id}` | Patient records directory with modal for new patient registrations and editing existing patients. |
 | **Doctors** | `src/screens/doctors/DoctorDirectory.jsx` | `GET /api/doctors`<br>`POST /api/doctors`<br>`PUT /api/doctors/{id}`<br>`DELETE /api/doctors/{id}` | Clinical staff directory with schedule viewer and doctor registration / editing modal. |
-| **Payments** | `src/screens/payments/PaymentsScreen.jsx` | `GET /api/payments`<br>`GET /api/appointments`<br>`POST /api/appointments/{id}/payment`<br>`POST /api/payments/{id}/reverse` | Billing, payment recording, voids and refunds. |
+| **Payments** | `src/screens/payments/PaymentsScreen.jsx` | `GET /api/payments`<br>`GET /api/appointments`<br>`POST /api/appointments/{id}/payment`<br>`POST /api/payments/{id}/reverse`<br>`POST /api/payments/{id}/refund-requests` | Billing, payment recording, voids and refund requests. |
+| **Refunds** (admin) | `src/screens/admin/RefundsScreen.jsx` | `GET /api/admin/refund-requests`<br>`POST /api/admin/refund-requests/{id}/approve`, `/reject` | Approve or reject refund requests. |
 
 
 ---

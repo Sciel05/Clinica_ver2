@@ -15,6 +15,7 @@ or standard, and none of these ideas is new by itself.
 | F5 | A future visit could be marked completed | Only a visit that has started can be |
 | F6 | A wrong payment could only be deleted | It is voided or refunded, and stays on record |
 | F7 | Someone controlling the database could rebuild the audit log unnoticed | Hashes need a key kept outside the database, and a checkpoint can be kept elsewhere |
+| F8 | One receptionist could refund a payment alone | A receptionist requests, a different person (admin) approves |
 
 ## F1. Who wrote a medical note, and when (playbook phase 1)
 - **Problem:** `patient_medical_history` held only text, so nobody could tell who wrote an entry or when.
@@ -43,7 +44,7 @@ or standard, and none of these ideas is new by itself.
 - **Problem:** one visit, even a cancelled one, opened a patient's record to that doctor for good.
 - **Change:** access needs a `SCHEDULED`, `COMPLETED` or `PAID` visit dated from 90 days ago to 7 days ahead. Every clinical audit entry names the visit that justified it. Outside the window the visit reason is hidden from the doctor too.
 - **Why:** RA 10173 Sec. 11(d) asks that processing be adequate and not excessive. Access with no end is hard to defend as either.
-- **The numbers are ours, not from a source.** 90 days is the group's decision. **7 days before a visit is a default chosen while building, and the group still has to confirm it.** Both are settings (`clinica.access.days-after`, `clinica.access.days-before`). The playbook asks the evaluation to compare 7, 30 and 90 days; that has not been done.
+- **The numbers are ours, not from a source.** 90 days is the group's decision. **7 days before a visit is also the group's decision (confirmed 1 January 2027):** we found no universal standard, 7 days is enough to prepare, and a shorter window follows least privilege. For comparison, athenahealth's user guide describes 15 days before and after an appointment for restricted records; that is one vendor's setting, not a standard. Both are settings (`clinica.access.days-after`, `clinica.access.days-before`). The playbook asks the evaluation to compare 7, 30 and 90 days; that has not been done.
 - **Limits:** a receptionist can still open access by booking a visit. It is recorded, not prevented. There is no emergency access: a doctor outside the window needs a new booking. A doctor cannot write a late note after 90 days.
 - **Tests:** `CareWindowTest` (both edges, for all three statuses, and with the clock moving).
 
@@ -55,9 +56,9 @@ or standard, and none of these ideas is new by itself.
 
 ## F6. Payments are reversed, not deleted (phase 6)
 - **Problem:** a mistaken payment could only disappear together with its visit. "Received by" was a typed name that could be anyone's.
-- **Change:** *void* (recorded by mistake) or *refund* (money returned), each with who, when and why. The original row keeps its amount and references. Every new payment also stores the signed-in user. Sending the same payment or refund twice counts once.
+- **Change:** *void* (recorded by mistake) or *refund* (money returned, since F8 only with approval), each with who, when and why. The original row keeps its amount and references. Every new payment also stores the signed-in user. Sending the same payment or refund twice counts once.
 - **Why:** a payment record is only useful as evidence if changes to it can be traced to a person.
-- **Limit:** the same receptionist can record and refund a payment. NIST SP 800-53 AC-5 (separation of duties) describes dividing such duties. We did not: the system has one front-desk role. Partial refunds are not supported, and the system only records a refund, it moves no money.
+- **Limit:** refunds now need two people (F8), but **one receptionist can still record and void a payment alone**. Partial refunds are not supported, and the system only records a refund, it moves no money.
 - **Tests:** `aPaymentIsReversedNotDeleted`, `repeatedSubmissionsCountOnce`, `aPaymentStoresTheSignedInReceptionist`.
 
 ## F7. The audit log needs a key to forge (phase 7)
@@ -79,6 +80,22 @@ or standard, and none of these ideas is new by itself.
 - **The key must not change or be lost:** the existing log would no longer verify. Changing it is not supported.
 - **Tests:** `AuditChainKeyTest`, and `AuditIntegrityTest` on a real database. A failed audit write still cancels the action (`AuditFailClosedTest`).
 
+## F8. A refund needs two people
+- **Problem:** the receptionist who took a payment could also mark it refunded, so one person could take the money and make the record look correct.
+- **Change:** a receptionist can only *request* a refund, with a reason. An admin approves or rejects. The payment stays `PAID` until approval. The old direct refund is refused.
+- **Who cannot decide:** the person who requested the refund, and the person who recorded the payment. This covers rejecting as well as approving; applying it to rejecting is our addition.
+- **Decided once, one at a time:** the payment's rows are locked while a request or decision is handled, so simultaneous calls run one after the other. The database also refuses a second pending request and a decision by the requester. After a rejection a new request is allowed. A payment cannot be voided while its refund is pending.
+- **Why:** NIST SP 800-53 AC-5 (separation of duties) describes dividing duties so that abuse needs more than one person.
+- **Admin sees** the amount, method, staff names and the reason, and no patient name. The reason is typed freely, so staff must keep medical details out of it. It is not copied to the audit log.
+- **Audit:** `REFUND_REQUESTED`, `REFUND_APPROVED`, `REFUND_REJECTED` (the last two name both people), `REFUND_BLOCKED`. Someone without the role is stopped earlier and logged as `ACCESS_DENIED`. Refunds from before this change appear as `PAYMENT_REFUNDED`.
+- **Limits:**
+  - **Voiding still takes one person.** A receptionist who kept the cash could void the payment instead. This control covers refunds only.
+  - Two people who cooperate can get around it, and so can one person with two accounts. An admin can create accounts.
+  - Payments with no recorded user (older ones, or from the online gateway) can only be checked against the requester.
+  - A clinic whose only admin recorded the payment needs a second admin.
+  - The system records the refund; it does not move money.
+- **Tests:** `RefundApprovalTest`, `AccessMatrixTest`, `AuditCompletenessTest`.
+
 ## Not done
 - **Separate migration step.** The playbook asks for schema changes to be separate from application startup. They still run at startup, as the owner account. The running application uses an account that cannot change tables, but the owner password is still in the application's environment.
 - **Unsent notes.** A note being typed is lost if the session ends. The playbook asks for a proposal first.
@@ -92,6 +109,7 @@ Cite a source in the paper only after reading it yourselves to the level you cit
 |---|---|
 | RA 10173 (Data Privacy Act of 2012), Secs. 11, 16, 20 | Text, on [lawphil.net](https://lawphil.net/statutes/repacts/ra2012/ra_10173_2012.html) (the official site refused automated reading) |
 | NIST SP 800-53 Rev. 5, AU-9, AU-9(2), AU-9(3), AC-5 | Control text, on the [csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/au/au-9/) copy, not NIST's own PDF |
+| athenahealth, "User Guide: Record Access Restriction" | The [help page](https://help.athenahealth.com/Ohelp/Content/Features/C_Record_Access_Restriction_A.htm), read 1 January 2027; it shows no date or version |
 | RFC 2104, HMAC (Krawczyk, Bellare, Canetti, 1997) | [Full text](https://www.rfc-editor.org/rfc/rfc2104) |
 | Fabbri and LeFevre, "Explanation-Based Auditing", PVLDB 5(1), 2011 | [Abstract](https://arxiv.org/abs/1109.6880) only |
 | Schneier and Kelsey, "Secure Audit Logs to Support Computer Forensics", ACM TISSEC, 1999 | [Abstract](https://www.schneier.com/academic/archives/1999/05/secure_audit_logs_to.html) only. Listed in the playbook; not relied on above |
