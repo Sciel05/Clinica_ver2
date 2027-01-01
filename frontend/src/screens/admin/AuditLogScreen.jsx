@@ -103,11 +103,38 @@ export default function AuditLogScreen() {
     setFilters(EMPTY_FILTERS);
   }
 
-  async function verifyChain() {
+  async function saveCheckpoint() {
+    try {
+      const checkpoint = await adminApi.auditCheckpoint();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(checkpoint, null, 2)], { type: "application/json" }));
+      link.download = `clinica-audit-checkpoint-${checkpoint.rowId}.json`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function verifyWithFile(event) {
+    const file = event.target.files[0];
+    event.target.value = ""; // so the same file can be chosen again
+    if (!file) return;
+    let checkpoint;
+    try {
+      checkpoint = JSON.parse(await file.text());
+    } catch {
+      setError("That file is not a checkpoint.");
+      return;
+    }
+    verifyChain(checkpoint);
+  }
+
+  async function verifyChain(checkpoint) {
     setVerifying(true);
     setVerification(null);
     try {
-      setVerification(await adminApi.verifyAuditChain());
+      setVerification(await adminApi.verifyAuditChain(checkpoint));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -130,17 +157,29 @@ export default function AuditLogScreen() {
             </span>
           </div>
           <div className="dash-card-header-actions">
-            <button type="button" className="secondary-btn" disabled={verifying} onClick={verifyChain}>
+            <button type="button" className="secondary-btn" disabled={verifying} onClick={() => verifyChain(null)}>
               {verifying ? "Verifying…" : "Verify chain"}
             </button>
+            <button type="button" className="secondary-btn" onClick={saveCheckpoint}
+              title="Download the newest entry's ID and hash. Keep the file outside this system.">
+              Save checkpoint
+            </button>
+            <label className="secondary-btn">
+              Verify with checkpoint
+              <input type="file" accept="application/json,.json" hidden disabled={verifying} onChange={verifyWithFile} />
+            </label>
           </div>
         </div>
 
         {verification && (
           <div className={verification.valid ? "audit-ok" : "login-error"} role="status">
             {verification.valid
-              ? `The log is intact: ${verification.checked} entries checked, none altered or missing.`
-              : `The log was tampered with. ${verification.reason}${
+              ? `${verification.checked} entries checked, no change found${
+                  verification.checkpointRowId
+                    ? `, and entry #${verification.checkpointRowId} matches the checkpoint.`
+                    : ". Entries removed from the end are only noticed with a saved checkpoint."
+                }${verification.unkeyed ? ` The first ${verification.unkeyed} were written before the audit key was added.` : ""}`
+              : `The check failed. ${verification.reason}${
                   verification.firstBrokenId ? ` First broken entry: #${verification.firstBrokenId}.` : ""
                 }`}
           </div>

@@ -4,6 +4,11 @@ export function recordPayment(appointmentId, payment) {
   return api.post(`/appointments/${appointmentId}/payment`, payment);
 }
 
+/** type: "VOID" (recorded by mistake) or "REFUND" (money given back). The payment stays on record. */
+export function reversePayment(paymentId, type, reason) {
+  return api.post(`/payments/${paymentId}/reverse`, { type, reason });
+}
+
 export function getPayments() {
   return api.get("/payments");
 }

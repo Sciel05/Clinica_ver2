@@ -1,3 +1,4 @@
+import { isActive, visitReason } from "../../utils/visits.js";
 import { useEffect, useState } from "react";
 import {
   getPatients,
@@ -32,6 +33,9 @@ function formatDate(dateStr) {
   const [year, month, day] = dateStr.split("-");
   return `${month}/${day}/${year}`;
 }
+
+/** Who wrote a history entry and when; entries from before this was recorded say so. */
+const byline = (h) => `— ${h.author === "Unknown" ? "author unknown" : h.author}, ${h.recordedAt ? new Date(h.recordedAt).toLocaleString() : "date unknown"}`;
 
 export default function PatientDirectory() {
   // Doctors read and write clinical notes for their linked patients; the front desk manages demographics and
@@ -200,13 +204,7 @@ export default function PatientDirectory() {
   // Helper to extract medical background description string
   const getPatientBackground = (p) => {
     if (!p) return null;
-    const entry = p.medicalHistory?.find(
-      (h) => h.startsWith("Medical Background:") || h.startsWith("Initial Background:")
-    );
-    if (entry) {
-      return entry.replace(/^Medical Background:\s*|^Initial Background:\s*/i, "").trim();
-    }
-    return null;
+    return p.medicalHistory?.find((h) => h.background && h.current)?.text ?? null;
   };
 
   if (error && !patients) return <ErrorBanner message={error} />;
@@ -230,9 +228,10 @@ export default function PatientDirectory() {
     : [];
 
   const selectedBackground = getPatientBackground(selectedPatientForHistory);
-  const noteEntries = (selectedPatientForHistory?.medicalHistory ?? []).filter(
-    (h) => !h.startsWith("Medical Background:") && !h.startsWith("Initial Background:")
-  );
+  const history = selectedPatientForHistory?.medicalHistory ?? [];
+  const noteEntries = history.filter((h) => !h.background);
+  const currentBackground = history.find((h) => h.background && h.current);
+  const earlierBackgrounds = history.filter((h) => h.background && !h.current).reverse();
 
   return (
     <section className="section-container">
@@ -562,7 +561,7 @@ export default function PatientDirectory() {
                   </div>
                   <div className="patient-info-stat">
                     <span className="stat-label">Total Visits</span>
-                    <span className="stat-value">{patientAppointments.length} appointments</span>
+                    <span className="stat-value">{patientAppointments.filter(isActive).length} appointments</span>
                   </div>
                 </div>
 
@@ -573,9 +572,20 @@ export default function PatientDirectory() {
                       {backgroundDraft === null ? (
                         <>
                           <p>{selectedBackground ? selectedBackground : <span className="text-muted">No background recorded yet.</span>}</p>
+                          {currentBackground && <small className="text-muted">{byline(currentBackground)}</small>}
                           <button type="button" className="secondary-btn-sm" onClick={() => setBackgroundDraft(selectedBackground || "")}>
-                            {selectedBackground ? "Edit background" : "Add background"}
+                            {selectedBackground ? "Correct background" : "Add background"}
                           </button>
+                          {earlierBackgrounds.length > 0 && (
+                            <details>
+                              <summary>Earlier versions ({earlierBackgrounds.length})</summary>
+                              <ul className="clinical-notes">
+                                {earlierBackgrounds.map((h, i) => (
+                                  <li key={i}>{h.text} <small className="text-muted">{byline(h)}</small></li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
                         </>
                       ) : (
                         <form onSubmit={handleSaveBackground} className="form-layout">
@@ -590,7 +600,7 @@ export default function PatientDirectory() {
                             <button type="button" className="secondary-btn" onClick={() => setBackgroundDraft(null)}>
                               Cancel
                             </button>
-                            <button type="submit" className="primary-btn" disabled={savingNote}>
+                            <button type="submit" className="primary-btn" disabled={savingNote || !backgroundDraft.trim() || backgroundDraft.trim() === selectedBackground}>
                               {savingNote ? "Saving…" : "Save background"}
                             </button>
                           </div>
@@ -605,7 +615,7 @@ export default function PatientDirectory() {
                       ) : (
                         <ul className="clinical-notes">
                           {noteEntries.map((entry, i) => (
-                            <li key={i}>{entry}</li>
+                            <li key={i}>{entry.text} <small className="text-muted">{byline(entry)}</small></li>
                           ))}
                         </ul>
                       )}
@@ -652,11 +662,11 @@ export default function PatientDirectory() {
                           {patientAppointments.map((appt) => (
                             <tr key={appt.id}>
                               <td className="cell-doctor-name">{appt.doctor?.name}</td>
-                              <td>{appt.ailment || "General Consultation"}</td>
+                              <td>{visitReason(appt)}</td>
                               <td>{formatDate(appt.appointmentDate)}</td>
                               <td>{formatTimeTo12h(appt.startTime)}</td>
                               <td>
-                                <span className={appt.status === "PAID" ? "status-paid" : appt.status === "COMPLETED" ? "status-completed" : "status-scheduled"}>
+                                <span className={appt.status === "PAID" ? "status-paid" : appt.status === "CANCELLED" ? "status-cancelled" : appt.status === "COMPLETED" ? "status-completed" : "status-scheduled"}>
                                   {appt.status || "SCHEDULED"}
                                 </span>
                               </td>

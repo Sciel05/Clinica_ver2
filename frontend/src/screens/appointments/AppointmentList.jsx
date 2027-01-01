@@ -6,6 +6,7 @@ import { getDoctors } from "../../api/doctors.js";
 import LoadingSpinner from "../../components/LoadingSpinner.jsx";
 import ErrorBanner from "../../components/ErrorBanner.jsx";
 import { getDoctorScheduleStatus } from "../../utils/doctorStatus.js";
+import { askReason, hasStarted, visitReason } from "../../utils/visits.js";
 
 const DAYS_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -15,6 +16,7 @@ const STATUS_LABELS = {
   SCHEDULED: { label: "Scheduled", className: "status-scheduled" },
   COMPLETED: { label: "Completed", className: "status-completed" },
   PAID: { label: "Paid", className: "status-paid" },
+  CANCELLED: { label: "Cancelled", className: "status-cancelled" },
 };
 
 /** Convert "HH:MM" or "HH:MM:SS" to "h:MM AM/PM" */
@@ -228,10 +230,11 @@ export default function AppointmentList() {
   };
 
   const handleCancel = async (id) => {
-    if (!window.confirm("Are you sure you want to cancel this appointment?")) return;
+    const reason = askReason("Cancel this appointment? It stays on record and its time slot opens again.");
+    if (!reason) return;
     setCancelingId(id);
     try {
-      await cancelAppointment(id);
+      await cancelAppointment(id, reason);
       refreshAppointments();
     } catch (err) {
       setError(err.message);
@@ -349,7 +352,7 @@ export default function AppointmentList() {
                     <tr key={a.id}>
                       <td>#{a.id}</td>
                       <td className="cell-patient-name">{a.patient?.name}</td>
-                      <td>{a.ailment || "General Consultation"}</td>
+                      <td>{visitReason(a)}</td>
                       <td className="cell-doctor-name">{a.doctor?.name}</td>
                       <td>{formatDate(a.appointmentDate)}</td>
                       <td>{formatTimeTo12h(a.startTime)}</td>
@@ -373,7 +376,7 @@ export default function AppointmentList() {
                             title="Change status or cancel appointment"
                           >
                             <option value="SCHEDULED">Scheduled</option>
-                            <option value="COMPLETED">Mark as Completed</option>
+                            <option value="COMPLETED" disabled={!hasStarted(a)}>Mark as Completed</option>
                             {!isDoctor && <option value="CANCEL">✕ Cancel</option>}
                           </select>
                         ) : isCompleted ? (
@@ -389,6 +392,8 @@ export default function AppointmentList() {
                             <option value="COMPLETED">Completed</option>
                             {!isDoctor && <option value="CANCEL">✕ Cancel</option>}
                           </select>
+                        ) : a.status === "CANCELLED" ? (
+                          <span className="status-cancelled" title={a.cancelReason ? `Reason: ${a.cancelReason}` : undefined}>Cancelled</span>
                         ) : (
                           <span className="status-paid" title="Payment settled">Paid</span>
                         )}

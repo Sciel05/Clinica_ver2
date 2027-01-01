@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getAppointments } from "../../api/appointments.js";
-import { getPayments, recordPayment } from "../../api/payments.js";
+import { getPayments, recordPayment, reversePayment } from "../../api/payments.js";
+import { askReason } from "../../utils/visits.js";
 import LoadingSpinner from "../../components/LoadingSpinner.jsx";
 import ErrorBanner from "../../components/ErrorBanner.jsx";
 
@@ -137,11 +138,26 @@ export default function PaymentsScreen() {
     }
   };
 
+  const handleReverse = async (payment, type) => {
+    const question =
+      type === "VOID"
+        ? "Void this payment? Use this when it was recorded by mistake."
+        : "Refund this payment? Use this when the money was given back to the patient.";
+    const reason = askReason(`${question} It stays on record.`);
+    if (!reason) return;
+    try {
+      await reversePayment(payment.id, type, reason);
+      fetchAllData();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   if (error && (!appointments || !payments)) return <ErrorBanner message={error} />;
   if (!appointments || !payments) return <LoadingSpinner />;
 
-  // One payment per appointment — only COMPLETED appointments without a payment can be selected
-  const paidAppointmentIds = new Set(payments.map((p) => p.appointmentId));
+  // One active payment per appointment (voided and refunded ones do not count)
+  const paidAppointmentIds = new Set(payments.filter((p) => p.status === "PAID").map((p) => p.appointmentId));
   const unpaidAppointments = appointments.filter(
     (a) => a.status === "COMPLETED" && !paidAppointmentIds.has(a.id)
   );
@@ -365,6 +381,8 @@ export default function PaymentsScreen() {
                   <th>Details</th>
                   <th style={{ width: "100px", minWidth: "100px" }}>Status</th>
                   <th>Paid At</th>
+                  <th>Recorded By</th>
+                  <th>Void / Refund</th>
                 </tr>
               </thead>
               <tbody>
@@ -380,6 +398,21 @@ export default function PaymentsScreen() {
                       </span>
                     </td>
                     <td>{p.paidAt ? new Date(p.paidAt).toLocaleString() : "—"}</td>
+                    <td>{p.recordedBy ?? "Unknown"}</td>
+                    <td>
+                      {p.status === "PAID" ? (
+                        <>
+                          <button type="button" className="secondary-btn-sm" onClick={() => handleReverse(p, "VOID")}>Void</button>{" "}
+                          <button type="button" className="secondary-btn-sm" onClick={() => handleReverse(p, "REFUND")}>Refund</button>
+                        </>
+                      ) : p.reversedAt ? (
+                        <small>
+                          {p.reversalReason} — {p.reversedBy ?? "Unknown"}, {new Date(p.reversedAt).toLocaleString()}
+                        </small>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

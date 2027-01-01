@@ -1,3 +1,4 @@
+import { askReason, hasStarted, isActive, visitReason } from "../../utils/visits.js";
 import { useEffect, useState } from "react";
 import { getAppointments, completeAppointment, cancelAppointment } from "../../api/appointments.js";
 import { getPatients } from "../../api/patients.js";
@@ -100,10 +101,11 @@ export default function DashboardScreen() {
         setActioningId(null);
       }
     } else if (newStatus === "CANCEL") {
-      if (!window.confirm("Are you sure you want to cancel this appointment?")) return;
+      const reason = askReason("Cancel this appointment? It stays on record and its time slot opens again.");
+      if (!reason) return;
       setActioningId(appointmentId);
       try {
-        await cancelAppointment(appointmentId);
+        await cancelAppointment(appointmentId, reason);
         await loadData();
       } catch (err) {
         setError(err.message);
@@ -126,14 +128,14 @@ export default function DashboardScreen() {
     day: "numeric",
   });
 
-  const todayAppointments = appointments.filter((a) => a.appointmentDate === todayStr);
+  const todayAppointments = appointments.filter((a) => a.appointmentDate === todayStr && isActive(a));
   const totalVisits = todayAppointments.length;
   const completedOrPaid = todayAppointments.filter((a) => a.status === "COMPLETED" || a.status === "PAID").length;
 
   // Calendar helpers
   const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
   const firstDayOfMonth = new Date(calYear, calMonth, 1).getDay(); // 0=Sun
-  const appointmentDates = new Set((appointments || []).map((a) => a.appointmentDate));
+  const appointmentDates = new Set((appointments || []).filter(isActive).map((a) => a.appointmentDate));
   const calDayAppointments = (appointments || []).filter((a) => a.appointmentDate === calSelectedDate);
   const sortedDayAppointments = [...calDayAppointments].sort((a, b) =>
     (a.startTime || "").localeCompare(b.startTime || "")
@@ -259,7 +261,7 @@ export default function DashboardScreen() {
                       <tr key={appt.id || idx}>
                         <td className="cell-patient-name">{appt.patient?.name || "N/A"}</td>
                         <td>{patient?.age ?? "—"}</td>
-                        <td>{appt.ailment || "General Consultation"}</td>
+                        <td>{visitReason(appt)}</td>
                         <td>{appt.doctor?.name || "N/A"}</td>
                         <td>{formatDate(appt.appointmentDate)}</td>
                         <td>{formatTimeTo12h(appt.startTime)}</td>
@@ -273,7 +275,7 @@ export default function DashboardScreen() {
                               title="Change status or cancel appointment"
                             >
                               <option value="SCHEDULED">Scheduled</option>
-                              <option value="COMPLETED">Mark Completed</option>
+                              <option value="COMPLETED" disabled={!hasStarted(appt)}>Mark Completed</option>
                               {!isDoctor && <option value="CANCEL">✕ Cancel</option>}
                             </select>
                           ) : isCompleted ? (
@@ -287,6 +289,8 @@ export default function DashboardScreen() {
                               <option value="COMPLETED">Completed</option>
                               {!isDoctor && <option value="CANCEL">✕ Cancel</option>}
                             </select>
+                          ) : status === "CANCELLED" ? (
+                            <span className="status-cancelled" title={appt.cancelReason ? `Reason: ${appt.cancelReason}` : undefined}>Cancelled</span>
                           ) : (
                             <span className="status-paid" title="Payment settled">
                               Paid

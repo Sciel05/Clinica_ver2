@@ -16,6 +16,6 @@ export function completeAppointment(appointmentId) {
   return api.patch(`/appointments/${appointmentId}/complete`);
 }
 
-export function cancelAppointment(appointmentId) {
-  return api.del(`/appointments/${appointmentId}`);
+export function cancelAppointment(appointmentId, reason) {
+  return api.patch(`/appointments/${appointmentId}/cancel`, { reason });
 }
