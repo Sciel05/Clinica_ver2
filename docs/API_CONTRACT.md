@@ -23,12 +23,12 @@ All request/response bodies are JSON. Dates are `YYYY-MM-DD`, times are
 | GET | `/patients/{id}/note-draft` | — | 200 + `{text, savedAt, expiresAt}` | doctor only, linked patient; the caller's own unsent note, `text` is `""` when there is none |
 | PUT | `/patients/{id}/note-draft` | `{text}` | 200 + `{text, savedAt, expiresAt}` | doctor only, linked patient; up to 2000 characters; blank text deletes the draft |
 | GET | `/retention` | — | 200 + Retention | receptionist; `{years, due[], holds[], requests[], lastReviewedAt, reviewDue}` |
-| POST | `/patients/{id}/disposal-requests` | `{reason}` | 201 | receptionist; 409 if kept less than 7 years, on hold, or already requested |
-| POST | `/patients/{id}/legal-hold` | `{reason}` | 201 | receptionist; 409 if already on hold |
+| POST | `/patients/{id}/disposal-requests` | `{reason}` | 204 | receptionist; 409 if kept less than 7 years, on hold, or already requested |
+| POST | `/patients/{id}/legal-hold` | `{reason}` | 204 | receptionist; 409 if already on hold |
 | GET | `/admin/retention` | — | 200 + Retention | admin; the same with every `patientName` null |
-| POST | `/admin/disposal-requests/{id}/approve`, `/reject` | — | 200 | admin; approving erases the record for good; 403 for the requester; 409 if decided, on hold or too recent |
-| POST | `/admin/legal-holds/{id}/release` | `{reason}` | 200 | admin; 409 if already released |
-| POST | `/admin/retention/review` | — | 200 | admin; records the yearly review |
+| POST | `/admin/disposal-requests/{id}/approve`, `/reject` | — | 204 | admin; approving erases the record for good; 403 for the requester; 409 if decided, on hold or too recent |
+| POST | `/admin/legal-holds/{id}/release` | `{reason}` | 204 | admin; 409 if already released |
+| POST | `/admin/retention/review` | — | 204 | admin; records the yearly review |
 | PATCH | `/patients/{id}/archive` | — | 200 + Patient | front desk; replaces delete |
 | PATCH | `/patients/{id}/restore` | — | 200 + Patient | front desk |
 

@@ -66,7 +66,7 @@ class RetentionTest extends IntegrationTestBase {
 
     private long requested() throws Exception {
         ResultActions result = request(rita);
-        assertThat(status(result)).isEqualTo(201);
+        assertThat(status(result)).isEqualTo(204);
         return jdbc.queryForObject("SELECT MAX(id) FROM disposal_requests", Long.class);
     }
 
@@ -75,7 +75,7 @@ class RetentionTest extends IntegrationTestBase {
     }
 
     private long holdPlaced() throws Exception {
-        assertThat(status(post(rita, "/api/patients/" + p1 + "/legal-hold", "{\"reason\":\"court case\"}"))).isEqualTo(201);
+        assertThat(status(post(rita, "/api/patients/" + p1 + "/legal-hold", "{\"reason\":\"court case\"}"))).isEqualTo(204);
         return jdbc.queryForObject("SELECT MAX(id) FROM legal_holds", Long.class);
     }
 
@@ -146,7 +146,7 @@ class RetentionTest extends IntegrationTestBase {
     void approvalErasesTheRecord() throws Exception {
         long id = requested();
         assertIntact();
-        assertThat(decide(admin, id, "approve")).isEqualTo(200);
+        assertThat(decide(admin, id, "approve")).isEqualTo(204);
 
         assertThat(notes()).isZero();
         var patient = jdbc.queryForMap("SELECT * FROM patients WHERE id = ?", p1);
@@ -173,12 +173,12 @@ class RetentionTest extends IntegrationTestBase {
 
     @Test
     @Evidence(input = "A request with no reason, a second request, a rejection, a decision on a decided request, a new request",
-            expected = "400, 409, 200, 409, 201; the record is untouched")
+            expected = "400, 409, 204, 409, 204; the record is untouched")
     void aRejectedRequestChangesNothing() throws Exception {
         assertThat(status(post(rita, "/api/patients/" + p1 + "/disposal-requests", "{\"reason\":\" \"}"))).isEqualTo(400);
         long id = requested();
         assertThat(status(request(rita))).isEqualTo(409);
-        assertThat(decide(admin, id, "reject")).isEqualTo(200);
+        assertThat(decide(admin, id, "reject")).isEqualTo(204);
         assertThat(decide(admin, id, "approve")).isEqualTo(409);
         assertIntact();
         requested();
@@ -190,13 +190,13 @@ class RetentionTest extends IntegrationTestBase {
         long id = requested();
         newAppointment(patient1, doctorB, LocalTime.of(10, 0));
         assertThat(decide(admin, id, "approve")).isEqualTo(409);
-        assertThat(decide(admin, id, "reject")).isEqualTo(200);
+        assertThat(decide(admin, id, "reject")).isEqualTo(204);
         assertThat(status(request(rita))).isEqualTo(409);
         assertIntact();
     }
 
     @Test
-    @Evidence(input = "Two admins approve the same request at the same moment", expected = "One 200 and one 409")
+    @Evidence(input = "Two admins approve the same request at the same moment", expected = "One 204 and one 409")
     void simultaneousApprovalsEraseOnce() throws Exception {
         long id = requested();
         User second = newUser("admin2", Role.ADMIN, null);
@@ -204,7 +204,7 @@ class RetentionTest extends IntegrationTestBase {
             List<Callable<Integer>> both = List.of(() -> decide(admin, id, "approve"), () -> decide(second, id, "approve"));
             List<Integer> results = new ArrayList<>();
             for (var f : pool.invokeAll(both)) results.add(f.get());
-            assertThat(results).containsExactlyInAnyOrder(200, 409);
+            assertThat(results).containsExactlyInAnyOrder(204, 409);
         }
     }
 
@@ -238,7 +238,7 @@ class RetentionTest extends IntegrationTestBase {
         long hold = holdPlaced();
         assertThat(due()).isEmpty();
         assertThat(decide(admin, id, "approve")).isEqualTo(409);
-        assertThat(decide(admin, id, "reject")).isEqualTo(200);
+        assertThat(decide(admin, id, "reject")).isEqualTo(204);
         assertThat(status(request(rita))).isEqualTo(409);
         assertThat(status(post(rita, "/api/patients/" + p1 + "/legal-hold", "{\"reason\":\"again\"}"))).isEqualTo(409);
         assertIntact();
@@ -246,7 +246,7 @@ class RetentionTest extends IntegrationTestBase {
         String release = "/api/admin/legal-holds/" + hold + "/release";
         assertThat(status(post(rita, release, "{\"reason\":\"closed\"}"))).isEqualTo(403);
         assertThat(status(post(admin, release, "{\"reason\":\"\"}"))).isEqualTo(400);
-        assertThat(status(post(admin, release, "{\"reason\":\"case closed\"}"))).isEqualTo(200);
+        assertThat(status(post(admin, release, "{\"reason\":\"case closed\"}"))).isEqualTo(204);
         assertThat(status(post(admin, release, "{\"reason\":\"case closed\"}"))).isEqualTo(409);
         assertThat(due()).containsExactly(p1);
     }
@@ -316,7 +316,7 @@ class RetentionTest extends IntegrationTestBase {
     @Test
     @Evidence(input = "The admin records a review; the clock moves 364 days, then 2 more", expected = "Not due, then due again")
     void theListIsReviewedEveryYear() throws Exception {
-        assertThat(status(post(admin, "/api/admin/retention/review", null))).isEqualTo(200);
+        assertThat(status(post(admin, "/api/admin/retention/review", null))).isEqualTo(204);
         clock.advance(Duration.ofDays(364));
         assertThat(overview(admin).get("reviewDue").asBoolean()).isFalse();
         clock.advance(Duration.ofDays(2));

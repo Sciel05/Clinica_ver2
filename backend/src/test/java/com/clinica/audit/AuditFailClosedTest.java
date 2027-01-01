@@ -57,7 +57,7 @@ class AuditFailClosedTest extends IntegrationTestBase {
             expected = "500; the record is not erased and the request is still waiting")
     void anErasureIsRolledBackWhenItsAuditRowFails() throws Exception {
         jdbc.update("UPDATE appointments SET appointment_date = appointment_date - INTERVAL 10 YEAR WHERE patient_id = ?", patient1.getId());
-        assertThat(status(post(rita, "/api/patients/" + patient1.getId() + "/disposal-requests", "{\"reason\":\"old\"}"))).isEqualTo(201);
+        assertThat(status(post(rita, "/api/patients/" + patient1.getId() + "/disposal-requests", "{\"reason\":\"old\"}"))).isEqualTo(204);
         Long request = jdbc.queryForObject("SELECT MAX(id) FROM disposal_requests", Long.class);
         doThrow(new IllegalStateException("audit store down")).when(audit)
                 .record(eq("DISPOSAL_APPROVED"), any(), any(), any(), any(), any());

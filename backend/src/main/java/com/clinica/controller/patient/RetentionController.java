@@ -34,13 +34,13 @@ public class RetentionController {
     }
 
     @PostMapping("/patients/{id}/disposal-requests")
-    @ResponseStatus(HttpStatus.CREATED)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     public void requestDisposal(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id, @Valid @RequestBody ReasonRequest body) {
         service.requestDisposal(caller, id, body.reason());
     }
 
     @PostMapping("/patients/{id}/legal-hold")
-    @ResponseStatus(HttpStatus.CREATED)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     public void placeHold(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id, @Valid @RequestBody ReasonRequest body) {
         service.placeHold(caller, id, body.reason());
     }

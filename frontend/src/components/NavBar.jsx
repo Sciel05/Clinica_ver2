@@ -6,7 +6,7 @@ const ROLE_LABELS = { ADMIN: "Administrator", RECEPTIONIST: "Receptionist", DOCT
 export const ROLE_SCREENS = {
   RECEPTIONIST: ["dashboard", "appointments", "patients", "doctors", "payments", "retention"],
   DOCTOR: ["dashboard", "appointments", "patients", "doctors"],
-  ADMIN: ["admin", "reversals", "retention", "audit"],
+  ADMIN: ["admin", "reversals", "audit", "retention"],
 };
 
 const manila = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" });
@@ -28,17 +28,6 @@ const NAV_ITEMS = [
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <polyline points="9 14 4 9 9 4"></polyline>
         <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
-      </svg>
-    ),
-  },
-  {
-    key: "retention",
-    label: "Old records",
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <polyline points="21 8 21 21 3 21 3 8"></polyline>
-        <rect x="1" y="3" width="22" height="5"></rect>
-        <line x1="10" y1="12" x2="14" y2="12"></line>
       </svg>
     ),
   },
@@ -104,6 +93,17 @@ const NAV_ITEMS = [
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect>
         <line x1="1" y1="10" x2="23" y2="10"></line>
+      </svg>
+    ),
+  },
+  {
+    key: "retention",
+    label: "Old records",
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <polyline points="21 8 21 21 3 21 3 8"></polyline>
+        <rect x="1" y="3" width="22" height="5"></rect>
+        <line x1="10" y1="12" x2="14" y2="12"></line>
       </svg>
     ),
   },
