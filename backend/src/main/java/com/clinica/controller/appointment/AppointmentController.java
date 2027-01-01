@@ -2,6 +2,7 @@ package com.clinica.controller.appointment;
 
 import com.clinica.dto.appointment.AppointmentRequest;
 import com.clinica.dto.appointment.AppointmentResponse;
+import com.clinica.dto.appointment.CancelAppointmentRequest;
 import com.clinica.dto.appointment.DoctorAvailability;
 import com.clinica.security.AuthUser;
 import com.clinica.service.appointment.AppointmentService;
@@ -14,7 +15,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -63,10 +63,11 @@ public class AppointmentController {
         return ResponseEntity.ok(appointmentService.completeAppointment(caller, id));
     }
 
-    @DeleteMapping("/{id}")
+    /** Cancels the visit and keeps it on record. There is no endpoint that deletes an appointment. */
+    @PatchMapping("/{id}/cancel")
     @PreAuthorize("hasRole('RECEPTIONIST')")
-    public ResponseEntity<Void> cancelAppointment(@PathVariable Long id) {
-        appointmentService.cancelAppointment(id);
-        return ResponseEntity.noContent().build();
+    public AppointmentResponse cancelAppointment(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id,
+                                                 @Valid @RequestBody CancelAppointmentRequest body) {
+        return appointmentService.cancelAppointment(caller, id, body.reason());
     }
 }

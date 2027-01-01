@@ -9,9 +9,10 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
-import jakarta.persistence.OneToOne;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 @Entity
@@ -22,8 +23,9 @@ public class Payment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne(optional = false)
-    @JoinColumn(name = "appointment_id", nullable = false, unique = true)
+    // A voided or refunded payment stays, so an appointment can have several rows but one active (uq_payments_active)
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "appointment_id", nullable = false)
     private Appointment appointment;
 
     @Column(nullable = false, precision = 10, scale = 2)
@@ -60,6 +62,32 @@ public class Payment {
 
     @Column(name = "gateway_reference", length = 100)
     private String gatewayReference; // PayMongo pay_xxx or cs_xxx payment reference ID
+
+    @Column(name = "recorded_by", updatable = false)
+    private Long recordedBy; // signed-in user; null = gateway, or recorded before this was kept
+
+    @Column(name = "reversed_at")
+    private Instant reversedAt;
+
+    @Column(name = "reversed_by")
+    private Long reversedBy;
+
+    @Column(name = "reversal_reason", length = 255)
+    private String reversalReason;
+
+    /** Marks the payment VOID or REFUNDED. Amount, method and references are left as they were recorded. */
+    public void reverse(PaymentStatus to, Long byUserId, Instant at, String reason) {
+        this.status = to;
+        this.reversedBy = byUserId;
+        this.reversedAt = at;
+        this.reversalReason = reason;
+    }
+
+    public Long getRecordedBy() { return recordedBy; }
+    public void setRecordedBy(Long recordedBy) { this.recordedBy = recordedBy; }
+    public Instant getReversedAt() { return reversedAt; }
+    public Long getReversedBy() { return reversedBy; }
+    public String getReversalReason() { return reversalReason; }
 
     public void markPaid(PaymentMethod method) {
         this.method = method;

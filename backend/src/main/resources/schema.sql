@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS patient_medical_history (
     patient_id  BIGINT NOT NULL,
     entry_order INT NOT NULL,
     entry       TEXT NOT NULL,
+    author_user_id   BIGINT NULL,          -- NULL author and time = written before they were recorded
+    author_doctor_id BIGINT NULL,
+    author_name      VARCHAR(100) NULL,    -- as it was when the entry was written
+    recorded_at      DATETIME(3) NULL,     -- UTC
     PRIMARY KEY (patient_id, entry_order),
     FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE
 );
@@ -45,15 +49,22 @@ CREATE TABLE IF NOT EXISTS appointments (
     status            VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED',
     payment_method    VARCHAR(20) NULL,
     ailment           VARCHAR(255) NULL,
+    created_at        DATETIME(3) NULL,     -- UTC; NULL = booked before it was recorded
+    cancelled_at      DATETIME(3) NULL,     -- UTC
+    cancelled_by      BIGINT NULL,
+    cancel_reason     VARCHAR(255) NULL,
+    active_slot       TINYINT GENERATED ALWAYS AS (IF(status = 'CANCELLED', NULL, 1)) STORED, -- NULLs never collide in a unique key
     FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE,
     FOREIGN KEY (doctor_id) REFERENCES doctors(id),
-    UNIQUE (doctor_id, appointment_date, start_time),
-    UNIQUE (patient_id, appointment_date, start_time)
+    CONSTRAINT uq_appointments_doctor_slot UNIQUE (doctor_id, appointment_date, start_time, active_slot),
+    CONSTRAINT uq_appointments_patient_slot UNIQUE (patient_id, appointment_date, start_time, active_slot),
+    CONSTRAINT chk_appointments_status CHECK (status IN ('SCHEDULED', 'COMPLETED', 'PAID', 'CANCELLED')),
+    CONSTRAINT chk_appointments_cancelled CHECK ((status = 'CANCELLED') = (cancelled_at IS NOT NULL AND cancel_reason IS NOT NULL))
 );
 
 CREATE TABLE IF NOT EXISTS payments (
     id                 BIGINT AUTO_INCREMENT PRIMARY KEY,
-    appointment_id     BIGINT NOT NULL UNIQUE,
+    appointment_id     BIGINT NOT NULL,
     amount             DECIMAL(10,2) NOT NULL CHECK (amount >= 0),
     method             VARCHAR(20) NOT NULL,
     status             VARCHAR(10) NOT NULL DEFAULT 'UNPAID',
@@ -65,10 +76,17 @@ CREATE TABLE IF NOT EXISTS payments (
     installment_months TINYINT NULL,          -- CARD >= 10,000.00 only: 3, 6 or 12; NULL = straight payment
     gateway_name       VARCHAR(30) NULL,      -- Online gateway identifier, e.g. 'PAYMONGO_SANDBOX'; NULL = manual
     gateway_reference  VARCHAR(100) NULL,     -- PayMongo pay_xxx / cs_xxx reference ID
+    recorded_by        BIGINT NULL,           -- signed-in user who recorded it; NULL = gateway, or before it was recorded
+    reversed_at        DATETIME(3) NULL,      -- UTC; set when VOID or REFUNDED
+    reversed_by        BIGINT NULL,
+    reversal_reason    VARCHAR(255) NULL,
+    active_payment     TINYINT GENERATED ALWAYS AS (IF(status IN ('VOID', 'REFUNDED'), NULL, 1)) STORED,
+    CONSTRAINT uq_payments_active UNIQUE (appointment_id, active_payment),
+    CONSTRAINT chk_payments_reversal CHECK ((status IN ('VOID', 'REFUNDED')) = (reversed_at IS NOT NULL AND reversed_by IS NOT NULL AND reversal_reason IS NOT NULL)),
     FOREIGN KEY (appointment_id) REFERENCES appointments(id) ON DELETE CASCADE,
     CONSTRAINT chk_payments_method CHECK (method IN ('CASH', 'CARD', 'GCASH', 'INSURANCE')),
-    CONSTRAINT chk_payments_status CHECK (status IN ('UNPAID', 'PAID')),
-    CONSTRAINT chk_payments_paid_at CHECK ((status = 'PAID' AND paid_at IS NOT NULL) OR (status = 'UNPAID' AND paid_at IS NULL)),
+    CONSTRAINT chk_payments_status CHECK (status IN ('UNPAID', 'PAID', 'VOID', 'REFUNDED')),
+    CONSTRAINT chk_payments_paid_at CHECK ((status = 'UNPAID') = (paid_at IS NULL)),
     CONSTRAINT chk_payments_method_details CHECK (
         -- Manual cash payment
         (method = 'CASH' AND gateway_name IS NULL
@@ -108,6 +126,15 @@ CREATE TABLE IF NOT EXISTS payments (
 -- ADD COLUMN / ADD CONSTRAINT IF NOT EXISTS, so each change checks
 -- information_schema first and runs only when missing. Safe on every startup.
 -- Keep each definition identical to the CREATE TABLE above.
+
+-- The first versions of these two rules did not know VOID and REFUNDED: drop them here, the blocks below add the new ones.
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.CHECK_CONSTRAINTS
+               WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'chk_payments_status' AND CHECK_CLAUSE NOT LIKE '%REFUNDED%') > 0,
+              'ALTER TABLE payments DROP CONSTRAINT chk_payments_status, DROP CONSTRAINT chk_payments_paid_at',
+              'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- Safely drop specialization_id FK and column from doctors if present in existing databases
 SET @fk = (SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE
@@ -183,7 +210,7 @@ DEALLOCATE PREPARE stmt;
 
 SET @ddl = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
                WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'payments' AND CONSTRAINT_NAME = 'chk_payments_status') = 0,
-              'ALTER TABLE payments ADD CONSTRAINT chk_payments_status CHECK (status IN (''UNPAID'', ''PAID''))',
+              'ALTER TABLE payments ADD CONSTRAINT chk_payments_status CHECK (status IN (''UNPAID'', ''PAID'', ''VOID'', ''REFUNDED''))',
               'SELECT 1');
 PREPARE stmt FROM @ddl;
 EXECUTE stmt;
@@ -191,7 +218,7 @@ DEALLOCATE PREPARE stmt;
 
 SET @ddl = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
                WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'payments' AND CONSTRAINT_NAME = 'chk_payments_paid_at') = 0,
-              'ALTER TABLE payments ADD CONSTRAINT chk_payments_paid_at CHECK ((status = ''PAID'' AND paid_at IS NOT NULL) OR (status = ''UNPAID'' AND paid_at IS NULL))',
+              'ALTER TABLE payments ADD CONSTRAINT chk_payments_paid_at CHECK ((status = ''UNPAID'') = (paid_at IS NULL))',
               'SELECT 1');
 PREPARE stmt FROM @ddl;
 EXECUTE stmt;
@@ -427,6 +454,107 @@ SET @ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'doctors' AND COLUMN_NAME = 'salary') > 0,
               'ALTER TABLE doctors DROP COLUMN salary',
               'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- ---------------------------------------------------------------------------
+-- Records are kept, never overwritten or deleted (docs/DECISIONS.md, F1 to F5)
+-- ---------------------------------------------------------------------------
+
+-- Who wrote a medical history entry and when. Rows from before these columns keep NULL, shown as "Unknown".
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'patient_medical_history' AND COLUMN_NAME = 'recorded_at') = 0,
+              'ALTER TABLE patient_medical_history ADD COLUMN author_user_id BIGINT NULL, ADD COLUMN author_doctor_id BIGINT NULL, ADD COLUMN author_name VARCHAR(100) NULL, ADD COLUMN recorded_at DATETIME(3) NULL',
+              'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Cancelling is a status. The slot keys ignore cancelled visits (active_slot is NULL for them, and NULLs never collide),
+-- so the time can be booked again. The new keys are added before the old ones go, because the foreign keys need an index.
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'appointments' AND COLUMN_NAME = 'cancelled_at') = 0,
+              'ALTER TABLE appointments ADD COLUMN created_at DATETIME(3) NULL, ADD COLUMN cancelled_at DATETIME(3) NULL, ADD COLUMN cancelled_by BIGINT NULL, ADD COLUMN cancel_reason VARCHAR(255) NULL, ADD COLUMN active_slot TINYINT GENERATED ALWAYS AS (IF(status = ''CANCELLED'', NULL, 1)) STORED',
+              'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+               WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'appointments' AND CONSTRAINT_NAME = 'chk_appointments_status') = 0,
+              'ALTER TABLE appointments ADD CONSTRAINT chk_appointments_status CHECK (status IN (''SCHEDULED'', ''COMPLETED'', ''PAID'', ''CANCELLED''))',
+              'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+               WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'appointments' AND CONSTRAINT_NAME = 'chk_appointments_cancelled') = 0,
+              'ALTER TABLE appointments ADD CONSTRAINT chk_appointments_cancelled CHECK ((status = ''CANCELLED'') = (cancelled_at IS NOT NULL AND cancel_reason IS NOT NULL))',
+              'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+               WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'appointments' AND CONSTRAINT_NAME = 'uq_appointments_doctor_slot') = 0,
+              'ALTER TABLE appointments ADD CONSTRAINT uq_appointments_doctor_slot UNIQUE (doctor_id, appointment_date, start_time, active_slot)',
+              'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+               WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'appointments' AND CONSTRAINT_NAME = 'uq_appointments_patient_slot') = 0,
+              'ALTER TABLE appointments ADD CONSTRAINT uq_appointments_patient_slot UNIQUE (patient_id, appointment_date, start_time, active_slot)',
+              'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @idx = (SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'appointments'
+            AND NON_UNIQUE = 0 AND SEQ_IN_INDEX = 1 AND COLUMN_NAME = 'doctor_id' AND INDEX_NAME <> 'uq_appointments_doctor_slot' LIMIT 1);
+SET @ddl = IF(@idx IS NOT NULL, CONCAT('ALTER TABLE appointments DROP INDEX `', @idx, '`'), 'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @idx = (SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'appointments'
+            AND NON_UNIQUE = 0 AND SEQ_IN_INDEX = 1 AND COLUMN_NAME = 'patient_id' AND INDEX_NAME <> 'uq_appointments_patient_slot' LIMIT 1);
+SET @ddl = IF(@idx IS NOT NULL, CONCAT('ALTER TABLE appointments DROP INDEX `', @idx, '`'), 'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- A wrong payment is voided and a returned one refunded; the row stays. One active payment per appointment.
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payments' AND COLUMN_NAME = 'reversed_at') = 0,
+              'ALTER TABLE payments ADD COLUMN recorded_by BIGINT NULL, ADD COLUMN reversed_at DATETIME(3) NULL, ADD COLUMN reversed_by BIGINT NULL, ADD COLUMN reversal_reason VARCHAR(255) NULL, ADD COLUMN active_payment TINYINT GENERATED ALWAYS AS (IF(status IN (''VOID'', ''REFUNDED''), NULL, 1)) STORED',
+              'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+               WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'payments' AND CONSTRAINT_NAME = 'chk_payments_reversal') = 0,
+              'ALTER TABLE payments ADD CONSTRAINT chk_payments_reversal CHECK ((status IN (''VOID'', ''REFUNDED'')) = (reversed_at IS NOT NULL AND reversed_by IS NOT NULL AND reversal_reason IS NOT NULL))',
+              'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+               WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'payments' AND CONSTRAINT_NAME = 'uq_payments_active') = 0,
+              'ALTER TABLE payments ADD CONSTRAINT uq_payments_active UNIQUE (appointment_id, active_payment)',
+              'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @idx = (SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payments'
+            AND NON_UNIQUE = 0 AND SEQ_IN_INDEX = 1 AND COLUMN_NAME = 'appointment_id' AND INDEX_NAME <> 'uq_payments_active' LIMIT 1);
+SET @ddl = IF(@idx IS NOT NULL, CONCAT('ALTER TABLE payments DROP INDEX `', @idx, '`'), 'SELECT 1');
 PREPARE stmt FROM @ddl;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;

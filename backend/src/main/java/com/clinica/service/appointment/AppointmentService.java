@@ -1,8 +1,10 @@
 package com.clinica.service.appointment;
 
+import com.clinica.config.ClinicTime;
 import com.clinica.dto.appointment.AppointmentRequest;
 import com.clinica.dto.appointment.AppointmentResponse;
 import com.clinica.exception.InvalidRecordDataException;
+import com.clinica.exception.ResourceInUseException;
 import com.clinica.exception.ResourceNotFoundException;
 import com.clinica.exception.SlotUnavailableException;
 import com.clinica.dto.appointment.DoctorAvailability;
@@ -15,7 +17,6 @@ import com.clinica.model.user.Role;
 import com.clinica.repository.appointment.AppointmentRepository;
 import com.clinica.repository.doctor.DoctorRepository;
 import com.clinica.repository.patient.PatientRepository;
-import com.clinica.repository.payment.PaymentRepository;
 import com.clinica.security.AuthUser;
 import com.clinica.service.access.CareLink;
 import com.clinica.service.audit.Actor;
@@ -25,33 +26,39 @@ import java.util.Map;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
 @Transactional
 public class AppointmentService {
 
+    /** A visit cancelled this soon after booking is flagged in the audit log: it may have been made only to open a record. */
+    private static final Duration SOON = Duration.ofMinutes(60);
+
     private final AvailabilityService availabilityService;
     private final AppointmentRepository appointmentRepository;
     private final PatientRepository patientRepository;
     private final DoctorRepository doctorRepository;
-    private final PaymentRepository paymentRepository;
     private final CareLink careLink;
     private final AuditService audit;
+    private final ClinicTime time;
 
     public AppointmentService(AvailabilityService availabilityService,
                               AppointmentRepository appointmentRepository,
                               PatientRepository patientRepository,
                               DoctorRepository doctorRepository,
-                              PaymentRepository paymentRepository,
                               CareLink careLink,
-                              AuditService audit) {
+                              AuditService audit,
+                              ClinicTime time) {
+        this.time = time;
         this.availabilityService = availabilityService;
         this.appointmentRepository = appointmentRepository;
         this.patientRepository = patientRepository;
         this.doctorRepository = doctorRepository;
-        this.paymentRepository = paymentRepository;
         this.careLink = careLink;
         this.audit = audit;
     }
@@ -66,7 +73,7 @@ public class AppointmentService {
     // Per API_CONTRACT.md: POST /appointments → 201 + Appointment, 400 invalid, 409 slot taken
     public AppointmentResponse bookAppointment(AppointmentRequest request) {
         // Validate date is not in the past
-        if (request.appointmentDate().isBefore(LocalDate.now())) {
+        if (request.appointmentDate().isBefore(time.today())) {
             throw new InvalidRecordDataException("Appointment date cannot be in the past.");
         }
 
@@ -103,14 +110,16 @@ public class AppointmentService {
         }
 
         // Prevent the same patient from being double-booked at the same date + time
-        if (appointmentRepository.existsByPatientIdAndAppointmentDateAndStartTime(
-                request.patientId(), request.appointmentDate(), request.startTime())) {
+        if (appointmentRepository.existsByPatientIdAndAppointmentDateAndStartTimeAndStatusNot(
+                request.patientId(), request.appointmentDate(), request.startTime(), AppointmentStatus.CANCELLED)) {
             throw new SlotUnavailableException("Patient already has an appointment at this date and time.");
         }
 
         // The visit reason updates the patient's current ailment and is kept on the appointment, where the doctor
         // reads it. Booking never writes to the medical history: that is the doctor's record alone.
-        if (request.ailment() != null && !request.ailment().trim().isEmpty()) {
+        boolean ailmentChanged = request.ailment() != null && !request.ailment().trim().isEmpty()
+                && !request.ailment().trim().equals(patient.getAilment());
+        if (ailmentChanged) {
             patient.setAilment(request.ailment().trim());
             patientRepository.save(patient);
         }
@@ -121,6 +130,7 @@ public class AppointmentService {
         appointment.setAppointmentDate(request.appointmentDate());
         appointment.setStartTime(request.startTime());
         appointment.setStatus(AppointmentStatus.SCHEDULED);
+        appointment.setCreatedAt(time.instant());
         if (request.paymentMethod() == null) {
             throw new InvalidRecordDataException("Payment method is required when booking an appointment.");
         }
@@ -129,12 +139,17 @@ public class AppointmentService {
 
         Appointment saved = appointmentRepository.save(appointment);
         // Ids only: a booking followed by that doctor opening the record is what makes odd linking visible.
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("patientId", patient.getId());
+        details.put("doctorId", doctor.getId());
+        if (ailmentChanged) details.put("patientFields", List.of("ailment")); // which field changed, never its text
         audit.record("APPOINTMENT_BOOKED", AuditOutcome.SUCCESS, Actor.current(), "APPOINTMENT",
-                saved.getId().toString(), Map.of("patientId", patient.getId(), "doctorId", doctor.getId()));
+                saved.getId().toString(), details);
         return toResponse(saved);
     }
 
-    // Front desk sees every appointment; a doctor sees only their own.
+    // Front desk sees every appointment; a doctor sees only their own, with the visit reason only while that visit
+    // opens the patient's record.
     public List<AppointmentResponse> getAppointments(AuthUser caller) {
         boolean own = caller.role() == Role.DOCTOR;
         List<Appointment> rows = own
@@ -142,14 +157,13 @@ public class AppointmentService {
                 : appointmentRepository.findAll();
         audit.record("APPOINTMENT_LIST_VIEWED", AuditOutcome.SUCCESS, Actor.of(caller), null, null,
                 Map.of("count", rows.size(), "scope", own ? "own" : "all"));
-        return rows.stream().map(this::toResponse).toList();
+        return rows.stream().map(a -> toResponse(a, !own || careLink.opensRecord(a))).toList();
     }
 
     // PATCH /appointments/{id}/complete → marks appointment as COMPLETED, enabling payment recording
     // Front desk: any appointment. Doctor: only their own, and another doctor's id reads as a 403, not a 404.
     public AppointmentResponse completeAppointment(AuthUser caller, Long appointmentId) {
-        Appointment appointment = appointmentRepository.findById(appointmentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
+        Appointment appointment = load(appointmentId);
         if (caller.role() == Role.DOCTOR
                 && !appointment.getDoctor().getId().equals(careLink.requireDoctorId(caller))) {
             throw new AccessDeniedException("You do not have permission to perform this action.");
@@ -160,6 +174,12 @@ public class AppointmentService {
         if (appointment.getStatus() == AppointmentStatus.PAID) {
             throw new InvalidRecordDataException("A paid appointment cannot be marked as completed again.");
         }
+        if (appointment.getStatus() == AppointmentStatus.CANCELLED) {
+            throw new InvalidRecordDataException("A cancelled appointment cannot be marked as completed.");
+        }
+        if (LocalDateTime.of(appointment.getAppointmentDate(), appointment.getStartTime()).isAfter(time.now())) {
+            throw new InvalidRecordDataException("This visit has not started yet, so it cannot be marked as completed.");
+        }
         appointment.setStatus(AppointmentStatus.COMPLETED);
         AppointmentResponse response = toResponse(appointmentRepository.save(appointment));
         audit.record("APPOINTMENT_COMPLETED", AuditOutcome.SUCCESS, Actor.of(caller), "APPOINTMENT",
@@ -167,21 +187,43 @@ public class AppointmentService {
         return response;
     }
 
-    // Per API_CONTRACT.md: DELETE /appointments/{id} → 204, also deletes its payment if any
-    public void cancelAppointment(Long appointmentId) {
-        Appointment appointment = appointmentRepository.findById(appointmentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
-        // Open decision D1: cancelling still hard-deletes, so record what is being destroyed.
+    // PATCH /appointments/{id}/cancel → the visit stays on record as CANCELLED and its slot opens again
+    public AppointmentResponse cancelAppointment(AuthUser caller, Long appointmentId, String reason) {
+        Appointment appointment = load(appointmentId);
+        AppointmentStatus prior = appointment.getStatus();
+        if (prior == AppointmentStatus.CANCELLED) {
+            throw new InvalidRecordDataException("Appointment is already cancelled.");
+        }
+        if (prior == AppointmentStatus.PAID) {
+            throw new ResourceInUseException("Void or refund the payment before cancelling this appointment.");
+        }
+        Instant now = time.instant();
+        appointment.cancel(caller.id(), now, reason.trim());
+
         Map<String, Object> details = new LinkedHashMap<>();
-        details.put("priorStatus", appointment.getStatus().name());
-        details.put("hadPayment", paymentRepository.findByAppointmentId(appointmentId).isPresent());
-        audit.record("APPOINTMENT_CANCELLED", AuditOutcome.SUCCESS, Actor.current(), "APPOINTMENT",
-                appointmentId.toString(), details);
-        // Payment has FK on appointment_id — cascade delete handles it per DATA_MODEL.md
-        appointmentRepository.deleteById(appointmentId);
+        details.put("priorStatus", prior.name());
+        details.put("patientId", appointment.getPatient().getId());
+        details.put("doctorId", appointment.getDoctor().getId());
+        if (appointment.getCreatedAt() != null) {
+            Duration sinceBooking = Duration.between(appointment.getCreatedAt(), now);
+            details.put("minutesAfterBooking", sinceBooking.toMinutes());
+            details.put("soonAfterBooking", sinceBooking.compareTo(SOON) < 0);
+        }
+        audit.record("APPOINTMENT_CANCELLED", AuditOutcome.SUCCESS, Actor.of(caller), "APPOINTMENT",
+                appointmentId.toString(), details); // the reason is free text, so it stays out of the log
+        return toResponse(appointment);
+    }
+
+    private Appointment load(Long id) {
+        return appointmentRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
     }
 
     private AppointmentResponse toResponse(Appointment appointment) {
+        return toResponse(appointment, true);
+    }
+
+    private AppointmentResponse toResponse(Appointment appointment, boolean withAilment) {
         return new AppointmentResponse(
                 appointment.getId(),
                 new AppointmentResponse.PersonRef(
@@ -194,9 +236,11 @@ public class AppointmentService {
                 ),
                 appointment.getAppointmentDate(),
                 appointment.getStartTime(),
-                appointment.getAilment() != null ? appointment.getAilment() : "General Consultation",
+                !withAilment ? null : appointment.getAilment() != null ? appointment.getAilment() : "General Consultation",
                 appointment.getStatus().name(),
-                appointment.getPaymentMethod() != null ? appointment.getPaymentMethod().name() : null
+                appointment.getPaymentMethod() != null ? appointment.getPaymentMethod().name() : null,
+                appointment.getCancelReason(),
+                appointment.getCancelledAt()
         );
     }
 }

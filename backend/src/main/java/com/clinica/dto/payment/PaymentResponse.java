@@ -1,6 +1,7 @@
 package com.clinica.dto.payment;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 public record PaymentResponse(
@@ -8,5 +9,6 @@ public record PaymentResponse(
         String method, String status, LocalDateTime paidAt,
         String receivedBy, String cardLast4, String approvalCode, String gcashReference,
         Integer installmentMonths,
-        String gatewayName, String gatewayReference) {
+        String gatewayName, String gatewayReference,
+        String recordedBy, Instant reversedAt, String reversedBy, String reversalReason) {
 }

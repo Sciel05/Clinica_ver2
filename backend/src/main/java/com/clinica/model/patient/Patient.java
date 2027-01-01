@@ -31,8 +31,7 @@ public class Patient extends Person {
             joinColumns = @JoinColumn(name = "patient_id")
     )
     @OrderColumn(name = "entry_order")
-    @Column(name = "entry", columnDefinition = "TEXT", nullable = false)
-    private List<String> medicalHistory = new ArrayList<>(); // Private field for sensitive data
+    private List<MedicalHistoryEntry> medicalHistory = new ArrayList<>(); // Private field for sensitive data
 
     @Override
     public String displayRole() {
@@ -62,17 +61,12 @@ public class Patient extends Person {
         this.archivedBy = null;
     }
 
-    public List<String> getMedicalHistory() {
+    public List<MedicalHistoryEntry> getMedicalHistory() {
         return new ArrayList<>(medicalHistory);
     }
 
-    public void setMedicalHistory(List<String> medicalHistory) {
-        this.medicalHistory = medicalHistory != null ? new ArrayList<>(medicalHistory) : new ArrayList<>();
-    }
-
-    public void addHistoryEntry(String entry) {
-        if (entry != null && !entry.trim().isEmpty()) {
-            this.medicalHistory.add(entry);
-        }
+    /** The only way history changes: the database refuses UPDATE and DELETE on it (grants.sql). */
+    public void addHistoryEntry(MedicalHistoryEntry entry) {
+        this.medicalHistory.add(entry);
     }
 }

@@ -4,6 +4,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
+import com.clinica.config.ClinicTime;
 import com.clinica.model.appointment.Appointment;
 import com.clinica.model.appointment.AppointmentStatus;
 import com.clinica.model.doctor.Doctor;
@@ -26,11 +27,13 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -69,6 +72,13 @@ public abstract class IntegrationTestBase {
     @Autowired protected PatientRepository patients;
     @Autowired protected AppointmentRepository appointments;
 
+    /** The schema owner, for what the application account may no longer do: deleting records. */
+    protected static JdbcTemplate ownerJdbc;
+
+    @Value("${spring.datasource.url}") private String testDbUrl;
+    @Value("${spring.sql.init.username}") private String testDbOwner;
+    @Value("${spring.sql.init.password}") private String testDbOwnerPassword;
+
     protected MockMvc mvc;
 
     protected User admin;
@@ -89,9 +99,12 @@ public abstract class IntegrationTestBase {
     void resetWorld() {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         clock.reset();
+        if (ownerJdbc == null) {
+            ownerJdbc = new JdbcTemplate(new SingleConnectionDataSource(testDbUrl, testDbOwner, testDbOwnerPassword, true));
+        }
         for (String table : List.of("payments", "appointments", "patient_medical_history", "patients", "users",
                 "doctor_schedules", "doctors")) {
-            jdbc.update("DELETE FROM " + table);
+            ownerJdbc.update("DELETE FROM " + table);
         }
         seed();
     }
@@ -160,11 +173,15 @@ public abstract class IntegrationTestBase {
         return patients.save(patient);
     }
 
+    protected LocalDate clinicToday() {
+        return new ClinicTime(clock).today();
+    }
+
     protected Appointment newAppointment(Patient patient, Doctor doctor, LocalTime at) {
         Appointment a = new Appointment();
         a.setPatient(patient);
         a.setDoctor(doctor);
-        a.setAppointmentDate(LocalDate.now().plusDays(1));
+        a.setAppointmentDate(clinicToday().minusDays(1)); // already took place, so it can be completed
         a.setStartTime(at);
         a.setStatus(AppointmentStatus.SCHEDULED);
         a.setPaymentMethod(PaymentMethod.CASH);

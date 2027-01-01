@@ -86,7 +86,7 @@ class AuditCompletenessTest extends IntegrationTestBase {
     }
 
     @Test
-    @Evidence(input = "One real request for each of 42 scenarios covering sign-in, lockout, refusals, administration, patients, doctors, appointments and payments",
+    @Evidence(input = "One real request for each scenario covering sign-in, lockout, refusals, administration, patients, doctors, appointments and payments",
             expected = "Each scenario writes exactly the expected audit rows with the right action, outcome, actor and target")
     void everyEventInTheCatalogIsRecordedExactlyOnce() throws Exception {
         User aud = enrolled("aud1");
@@ -218,7 +218,15 @@ class AuditCompletenessTest extends IntegrationTestBase {
                         "{\"amount\":500,\"method\":\"CASH\",\"receivedBy\":\"Rita\"}"),
                 row("PAYMENT_RECORDED", "SUCCESS", "rita", "APPOINTMENT", a1));
         expect("payment list", () -> get(rita, "/api/payments"), row("PAYMENT_LIST_VIEWED", "SUCCESS", "rita", null, null));
-        expect("appointment cancelled", () -> call(rita, HttpMethod.DELETE, "/api/appointments/" + apptB2.getId(), null),
+        String voidedId = jdbc.queryForObject("SELECT MAX(id) FROM payments", String.class);
+        expect("payment voided", () -> post(rita, "/api/payments/" + voidedId + "/reverse", "{\"type\":\"VOID\",\"reason\":\"typo\"}"),
+                row("PAYMENT_VOIDED", "SUCCESS", "rita", "APPOINTMENT", a1));
+        post(rita, "/api/appointments/" + a1 + "/payment", "{\"amount\":550,\"method\":\"CASH\",\"receivedBy\":\"Rita\"}");
+        String refundedId = jdbc.queryForObject("SELECT MAX(id) FROM payments", String.class);
+        expect("payment refunded", () -> post(rita, "/api/payments/" + refundedId + "/reverse", "{\"type\":\"REFUND\",\"reason\":\"returned\"}"),
+                row("PAYMENT_REFUNDED", "SUCCESS", "rita", "APPOINTMENT", a1));
+        expect("appointment cancelled", () -> call(rita, HttpMethod.PATCH, "/api/appointments/" + apptB2.getId() + "/cancel",
+                        "{\"reason\":\"patient asked\"}"),
                 row("APPOINTMENT_CANCELLED", "SUCCESS", "rita", "APPOINTMENT", apptB2.getId()));
 
         double completeness = 100.0 * (scenarios - problems.size()) / scenarios;

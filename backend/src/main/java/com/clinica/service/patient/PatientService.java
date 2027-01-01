@@ -1,13 +1,15 @@
 package com.clinica.service.patient;
 
 import com.clinica.dto.patient.ClinicalPatientResponse;
+import com.clinica.dto.patient.HistoryEntryResponse;
 import com.clinica.dto.patient.PatientRequest;
 import com.clinica.dto.patient.PatientResponse;
 import com.clinica.exception.InvalidRecordDataException;
 import com.clinica.exception.ResourceNotFoundException;
 import com.clinica.model.audit.AuditOutcome;
+import com.clinica.model.appointment.Appointment;
+import com.clinica.model.patient.MedicalHistoryEntry;
 import com.clinica.model.patient.Patient;
-import com.clinica.repository.appointment.AppointmentRepository;
 import com.clinica.repository.patient.PatientRepository;
 import com.clinica.security.AuthUser;
 import com.clinica.service.access.CareLink;
@@ -33,18 +35,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class PatientService {
 
-    private static final String BACKGROUND_PREFIX = "Medical Background: ";
-
     private final PatientRepository patientRepository;
-    private final AppointmentRepository appointmentRepository;
     private final CareLink careLink;
     private final AuditService audit;
     private final Clock clock;
 
-    public PatientService(PatientRepository patientRepository, AppointmentRepository appointmentRepository,
-                          CareLink careLink, AuditService audit, Clock clock) {
+    public PatientService(PatientRepository patientRepository, CareLink careLink, AuditService audit, Clock clock) {
         this.patientRepository = patientRepository;
-        this.appointmentRepository = appointmentRepository;
         this.careLink = careLink;
         this.audit = audit;
         this.clock = clock;
@@ -174,53 +171,52 @@ public class PatientService {
 
     public List<ClinicalPatientResponse> listForDoctor(AuthUser caller) {
         Long doctorId = careLink.requireDoctorId(caller);
+        Map<Long, Appointment> visitByPatient = new LinkedHashMap<>(); // the latest visit that justifies each record
+        for (Appointment visit : careLink.currentVisits(doctorId)) {
+            if (!visit.getPatient().isArchived()) {
+                visitByPatient.putIfAbsent(visit.getPatient().getId(), visit);
+            }
+        }
         List<ClinicalPatientResponse> result =
-                appointmentRepository.findLinkedPatients(doctorId).stream().map(this::toClinicalResponse).toList();
+                visitByPatient.values().stream().map(visit -> toClinicalResponse(visit.getPatient())).toList();
         audit.record("PATIENT_LIST_VIEWED", AuditOutcome.SUCCESS, Actor.of(caller), null, null,
-                Map.of("count", result.size(), "linkedOnly", true));
+                Map.of("count", result.size(), "linkedOnly", true,
+                        "appointmentIds", visitByPatient.values().stream().map(Appointment::getId).toList()));
         return result;
     }
 
     public ClinicalPatientResponse getForDoctor(AuthUser caller, Long id) {
-        careLink.requireLinked(caller, id);
+        CareLink.Link link = careLink.requireLinked(caller, id);
         Patient patient = find(id);
         audit.record("PATIENT_RECORD_VIEWED", AuditOutcome.SUCCESS, Actor.of(caller), "PATIENT", id.toString(),
-                Map.of("historyReturned", true));
+                Map.of("historyReturned", true, "appointmentId", link.appointmentId()));
         return toClinicalResponse(patient);
     }
 
     public ClinicalPatientResponse addMedicalHistory(AuthUser caller, Long id, String entry) {
-        careLink.requireLinked(caller, id);
-        Patient patient = find(id);
-        patient.addHistoryEntry(entry.trim());
-        audit.record("MEDICAL_HISTORY_APPENDED", AuditOutcome.SUCCESS, Actor.of(caller), "PATIENT", id.toString(), null);
-        return toClinicalResponse(patientRepository.save(patient));
+        CareLink.Link link = careLink.requireLinked(caller, id);
+        if (MedicalHistoryEntry.isBackground(entry.trim())) {
+            throw new InvalidRecordDataException("Use the medical background form for a background entry.");
+        }
+        return append(caller, link, find(id), entry.trim(), "MEDICAL_HISTORY_APPENDED");
     }
 
-    /** Sets, replaces or (when blank) clears the single background entry. */
+    /** Adds a background entry, which becomes the current one. The entries it corrects stay in the history. */
     public ClinicalPatientResponse setMedicalBackground(AuthUser caller, Long id, String background) {
-        careLink.requireLinked(caller, id);
+        CareLink.Link link = careLink.requireLinked(caller, id);
         Patient patient = find(id);
-        String newBg = background == null ? "" : background.trim();
-        List<String> history = patient.getMedicalHistory();
-        int bgIdx = -1;
-        for (int i = 0; i < history.size(); i++) {
-            if (history.get(i).startsWith("Medical Background:") || history.get(i).startsWith("Initial Background:")) {
-                bgIdx = i;
-                break;
-            }
+        MedicalHistoryEntry current = currentBackground(patient.getMedicalHistory());
+        if (current != null && current.text().equals(background.trim())) {
+            throw new InvalidRecordDataException("This is already the current medical background.");
         }
-        if (!newBg.isEmpty()) {
-            if (bgIdx >= 0) {
-                history.set(bgIdx, BACKGROUND_PREFIX + newBg);
-            } else {
-                history.add(0, BACKGROUND_PREFIX + newBg);
-            }
-        } else if (bgIdx >= 0) {
-            history.remove(bgIdx);
-        }
-        patient.setMedicalHistory(history);
-        audit.record("MEDICAL_BACKGROUND_SET", AuditOutcome.SUCCESS, Actor.of(caller), "PATIENT", id.toString(), null);
+        return append(caller, link, patient, MedicalHistoryEntry.asBackground(background.trim()), "MEDICAL_BACKGROUND_SET");
+    }
+
+    private ClinicalPatientResponse append(AuthUser caller, CareLink.Link link, Patient patient, String entry, String action) {
+        patient.addHistoryEntry(new MedicalHistoryEntry(entry, caller.id(), link.doctorId(), caller.fullName(),
+                Instant.now(clock).truncatedTo(ChronoUnit.MILLIS)));
+        audit.record(action, AuditOutcome.SUCCESS, Actor.of(caller), "PATIENT", patient.getId().toString(),
+                Map.of("appointmentId", link.appointmentId()));
         return toClinicalResponse(patientRepository.save(patient));
     }
 
@@ -247,6 +243,19 @@ public class PatientService {
         return contact.trim();
     }
 
+    private static List<HistoryEntryResponse> historyOf(Patient patient) {
+        List<MedicalHistoryEntry> history = patient.getMedicalHistory();
+        MedicalHistoryEntry background = currentBackground(history);
+        return history.stream().map(e -> new HistoryEntryResponse(e.text(), e.isBackground(),
+                !e.isBackground() || e == background,
+                e.getAuthorName() == null ? "Unknown" : e.getAuthorName(), e.getRecordedAt())).toList();
+    }
+
+    /** The newest background entry; the ones before it were corrected. */
+    private static MedicalHistoryEntry currentBackground(List<MedicalHistoryEntry> history) {
+        return history.stream().filter(MedicalHistoryEntry::isBackground).reduce((older, newer) -> newer).orElse(null);
+    }
+
     private PatientResponse toResponse(Patient patient) {
         return new PatientResponse(patient.getId(), patient.getName(), patient.getAge(), patient.getContact(),
                 patient.getAilment(), patient.getInsuranceProvider(), patient.isArchived());
@@ -254,6 +263,6 @@ public class PatientService {
 
     private ClinicalPatientResponse toClinicalResponse(Patient patient) {
         return new ClinicalPatientResponse(patient.getId(), patient.getName(), patient.getAge(), patient.getContact(),
-                patient.getAilment(), patient.getInsuranceProvider(), patient.isArchived(), patient.getMedicalHistory());
+                patient.getAilment(), patient.getInsuranceProvider(), patient.isArchived(), historyOf(patient));
     }
 }

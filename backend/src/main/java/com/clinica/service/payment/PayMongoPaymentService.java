@@ -78,7 +78,7 @@ public class PayMongoPaymentService {
                     + appointment.getStatus());
         }
 
-        if (paymentRepository.findByAppointmentId(appointmentId).isPresent()) {
+        if (paymentRepository.existsActive(appointmentId)) {
             throw new ResourceInUseException("Payment already exists for appointment: " + appointmentId);
         }
 

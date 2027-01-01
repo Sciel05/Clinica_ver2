@@ -1,6 +1,8 @@
 package com.clinica.service.appointment;
 
 import com.clinica.dto.appointment.DoctorAvailability;
+import com.clinica.config.ClinicTime;
+import com.clinica.model.appointment.AppointmentStatus;
 import com.clinica.model.doctor.Doctor;
 import com.clinica.model.doctor.DoctorSchedule;
 import com.clinica.repository.appointment.AppointmentRepository;
@@ -20,9 +22,11 @@ public class AvailabilityService {
 
     private final DoctorRepository doctorRepository;
     private final AppointmentRepository appointmentRepository;
+    private final ClinicTime time;
 
     public AvailabilityService(DoctorRepository doctorRepository,
-                               AppointmentRepository appointmentRepository) {
+                               AppointmentRepository appointmentRepository, ClinicTime time) {
+        this.time = time;
         this.doctorRepository = doctorRepository;
         this.appointmentRepository = appointmentRepository;
     }
@@ -31,8 +35,8 @@ public class AvailabilityService {
     // GET /appointments/availability?date={yyyy-mm-dd}
     public List<DoctorAvailability> getAvailableDoctors(LocalDate date) {
         List<Doctor> doctors = doctorRepository.findAll();
-        LocalTime now = LocalTime.now();
-        boolean isToday = date.equals(LocalDate.now());
+        LocalTime now = time.now().toLocalTime();
+        boolean isToday = date.equals(time.today());
 
         List<DoctorAvailability> result = new ArrayList<>();
         for (Doctor doctor : doctors) {
@@ -51,8 +55,8 @@ public class AvailabilityService {
                         continue;
                     }
                     // Skip slots already booked for this doctor
-                    if (!appointmentRepository.existsByDoctorIdAndAppointmentDateAndStartTime(
-                            doctor.getId(), date, slot)) {
+                    if (!appointmentRepository.existsByDoctorIdAndAppointmentDateAndStartTimeAndStatusNot(
+                            doctor.getId(), date, slot, AppointmentStatus.CANCELLED)) {
                         freeSlots.add(slot);
                     }
                     slot = slot.plusMinutes(SLOT_MINUTES);
@@ -72,7 +76,7 @@ public class AvailabilityService {
 
     // Reused by AppointmentService to re-check a slot right before saving (prevents race conditions).
     public boolean isSlotOpen(Doctor doctor, LocalDate date, LocalTime startTime) {
-        return !appointmentRepository.existsByDoctorIdAndAppointmentDateAndStartTime(
-                doctor.getId(), date, startTime);
+        return !appointmentRepository.existsByDoctorIdAndAppointmentDateAndStartTimeAndStatusNot(
+                doctor.getId(), date, startTime, AppointmentStatus.CANCELLED);
     }
 }

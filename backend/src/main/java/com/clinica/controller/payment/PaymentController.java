@@ -2,12 +2,15 @@ package com.clinica.controller.payment;
 
 import com.clinica.dto.payment.PaymentRequest;
 import com.clinica.dto.payment.PaymentResponse;
+import com.clinica.dto.payment.ReversePaymentRequest;
+import com.clinica.security.AuthUser;
 import com.clinica.service.payment.PaymentService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,8 +34,16 @@ public class PaymentController {
     @PostMapping("/api/appointments/{id}/payment")
     @PreAuthorize("hasRole('RECEPTIONIST')")
     public ResponseEntity<PaymentResponse> recordPayment(
-            @PathVariable("id") Long appointmentId, @Valid @RequestBody PaymentRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(paymentService.recordPayment(appointmentId, request));
+            @AuthenticationPrincipal AuthUser caller, @PathVariable("id") Long appointmentId, @Valid @RequestBody PaymentRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(paymentService.recordPayment(caller, appointmentId, request));
+    }
+
+    /** Voids or refunds a payment, which stays on record. */
+    @PostMapping("/api/payments/{id}/reverse")
+    @PreAuthorize("hasRole('RECEPTIONIST')")
+    public PaymentResponse reversePayment(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id,
+                                          @Valid @RequestBody ReversePaymentRequest request) {
+        return paymentService.reversePayment(caller, id, request);
     }
 
     @GetMapping("/api/payments")

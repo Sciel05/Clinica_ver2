@@ -3,6 +3,7 @@ package com.clinica.security;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.clinica.model.appointment.AppointmentStatus;
+import com.clinica.model.patient.MedicalHistoryEntry;
 import com.clinica.model.user.Role;
 import com.clinica.model.user.User;
 import com.clinica.support.Evidence;
@@ -23,8 +24,8 @@ class ClinicalAccessTest extends IntegrationTestBase {
     @Evidence(input = "Receptionist reads patient lists, a patient with history, and appointments",
             expected = "No response contains medicalHistory or its text")
     void frontDeskNeverReceivesMedicalHistory() throws Exception {
-        patient1.addHistoryEntry("Medical Background: hypertension");
-        patient1.addHistoryEntry(NOTE);
+        patient1.addHistoryEntry(new MedicalHistoryEntry("Medical Background: hypertension", null, null, null, null));
+        patient1.addHistoryEntry(new MedicalHistoryEntry(NOTE, null, null, null, null));
         patients.save(patient1);
 
         for (String path : new String[]{"/api/patients", "/api/patients/" + patient1.getId(), "/api/patients?archived=true"}) {
@@ -133,7 +134,7 @@ class ClinicalAccessTest extends IntegrationTestBase {
     @Test
     @Evidence(input = "Doctor opens a patient whose only appointment with them is PAID",
             expected = "200")
-    void theLinkHoldsInAnyAppointmentStatus() throws Exception {
+    void aPaidVisitStillOpensTheRecord() throws Exception {
         apptA1.setStatus(AppointmentStatus.PAID);
         appointments.save(apptA1);
         assertThat(status(get(docA, "/api/patients/" + patient1.getId()))).isEqualTo(200);
@@ -188,7 +189,7 @@ class ClinicalAccessTest extends IntegrationTestBase {
     void aDoctorAccountWithoutAValidLinkIsDeniedEverything() throws Exception {
         // The doctor record is deleted behind the application's back: the foreign key clears the link and leaves the
         // account enabled. (Clearing the link directly is refused by the database, see DoctorAccountRuleTest.)
-        jdbc.update("DELETE FROM appointments WHERE doctor_id = ?", doctorA.getId());
+        ownerJdbc.update("DELETE FROM appointments WHERE doctor_id = ?", doctorA.getId());
         jdbc.update("DELETE FROM doctors WHERE id = ?", doctorA.getId());
         User unlinked = users.findById(docA.getId()).orElseThrow();
         assertThat(unlinked.getDoctorId()).isNull();

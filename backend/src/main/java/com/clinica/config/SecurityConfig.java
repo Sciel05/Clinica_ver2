@@ -122,9 +122,10 @@ public class SecurityConfig {
                                 .hasAnyRole("RECEPTIONIST", "DOCTOR")
                         .requestMatchers(HttpMethod.GET, "/api/appointments/availability").hasRole("RECEPTIONIST")
                         .requestMatchers(HttpMethod.POST, "/api/appointments").hasRole("RECEPTIONIST")
-                        .requestMatchers(HttpMethod.DELETE, "/api/appointments/{id}").hasRole("RECEPTIONIST")
+                        .requestMatchers(HttpMethod.PATCH, "/api/appointments/{id}/cancel").hasRole("RECEPTIONIST")
                         .requestMatchers(HttpMethod.POST, "/api/appointments/{id}/payment").hasRole("RECEPTIONIST")
                         .requestMatchers(HttpMethod.GET, "/api/payments").hasRole("RECEPTIONIST")
+                        .requestMatchers(HttpMethod.POST, "/api/payments/{id}/reverse").hasRole("RECEPTIONIST")
                         .anyRequest().denyAll());
         return http.build();
     }

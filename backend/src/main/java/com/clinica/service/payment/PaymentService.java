@@ -1,7 +1,9 @@
 package com.clinica.service.payment;
 
+import com.clinica.config.ClinicTime;
 import com.clinica.dto.payment.PaymentRequest;
 import com.clinica.dto.payment.PaymentResponse;
+import com.clinica.dto.payment.ReversePaymentRequest;
 import com.clinica.exception.InvalidRecordDataException;
 import com.clinica.exception.ResourceInUseException;
 import com.clinica.exception.ResourceNotFoundException;
@@ -10,14 +12,20 @@ import com.clinica.model.audit.AuditOutcome;
 import com.clinica.model.appointment.AppointmentStatus;
 import com.clinica.model.payment.Payment;
 import com.clinica.model.payment.PaymentMethod;
+import com.clinica.model.payment.PaymentStatus;
+import com.clinica.model.user.User;
 import com.clinica.repository.appointment.AppointmentRepository;
 import com.clinica.repository.payment.PaymentRepository;
+import com.clinica.repository.user.UserRepository;
+import com.clinica.security.AuthUser;
 import com.clinica.service.audit.Actor;
 import com.clinica.service.audit.AuditService;
 import java.util.Map;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,33 +40,39 @@ public class PaymentService {
     private final PaymentRepository paymentRepository;
     private final AppointmentRepository appointmentRepository;
     private final AuditService audit;
+    private final UserRepository users;
+    private final ClinicTime time;
 
     public PaymentService(PaymentRepository paymentRepository,
                           AppointmentRepository appointmentRepository,
-                          AuditService audit) {
+                          AuditService audit, UserRepository users, ClinicTime time) {
+        this.users = users;
+        this.time = time;
         this.paymentRepository = paymentRepository;
         this.appointmentRepository = appointmentRepository;
         this.audit = audit;
     }
 
-    // Per API_CONTRACT.md: POST /appointments/{id}/payment → 201 + Payment, one per appointment
-    public PaymentResponse recordPayment(Long appointmentId, PaymentRequest request) {
-        Appointment appointment = appointmentRepository.findById(appointmentId)
+    // Per API_CONTRACT.md: POST /appointments/{id}/payment → 201 + Payment, one active payment per appointment
+    public PaymentResponse recordPayment(AuthUser caller, Long appointmentId, PaymentRequest request) {
+        Appointment appointment = appointmentRepository.findByIdForUpdate(appointmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Appointment not found"));
+
+        // First, so a repeated submission gets the 409 of API_CONTRACT.md
+        if (paymentRepository.existsActive(appointmentId)) {
+            throw new ResourceInUseException("Payment already recorded for this appointment.");
+        }
 
         // Appointment must be COMPLETED before a payment can be recorded
         if (appointment.getStatus() != AppointmentStatus.COMPLETED) {
             throw new InvalidRecordDataException("Payment can only be recorded for a completed appointment.");
         }
 
-        if (paymentRepository.findByAppointmentId(appointmentId).isPresent()) {
-            throw new ResourceInUseException("Payment already recorded for this appointment.");
-        }
-
         // amount (> 0) and method (CASH/CARD/GCASH) are validated on PaymentRequest via @Valid
         Payment payment = new Payment();
         payment.setAppointment(appointment);
         payment.setAmount(request.amount());
+        payment.setRecordedBy(caller.id()); // the signed-in user, whatever name was typed for a cash payment
         applyMethodDetails(payment, request);
         applyInstallment(payment, request);
         payment.markPaid(request.method()); // Sets status PAID and paidAt = now
@@ -66,9 +80,29 @@ public class PaymentService {
         appointmentRepository.save(appointment);
 
         Payment saved = paymentRepository.save(payment);
-        audit.record("PAYMENT_RECORDED", AuditOutcome.SUCCESS, Actor.current(), "APPOINTMENT",
+        audit.record("PAYMENT_RECORDED", AuditOutcome.SUCCESS, Actor.of(caller), "APPOINTMENT",
                 appointmentId.toString(), Map.of("method", request.method().name()));
-        return toResponse(saved);
+        return toResponses(List.of(saved)).get(0);
+    }
+
+    /**
+     * POST /payments/{id}/reverse: voids or refunds a payment. The original row keeps its amount, method and
+     * references; the appointment goes back to COMPLETED, so a correct payment can be recorded or the visit cancelled.
+     */
+    public PaymentResponse reversePayment(AuthUser caller, Long paymentId, ReversePaymentRequest request) {
+        Long appointmentId = paymentRepository.findAppointmentIdOf(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+        Appointment appointment = appointmentRepository.findByIdForUpdate(appointmentId).orElseThrow();
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId).orElseThrow();
+        if (payment.getStatus() != PaymentStatus.PAID) {
+            throw new ResourceInUseException("This payment has already been voided or refunded.");
+        }
+        boolean refund = request.type() == ReversePaymentRequest.Type.REFUND;
+        payment.reverse(refund ? PaymentStatus.REFUNDED : PaymentStatus.VOID, caller.id(), time.instant(), request.reason().trim());
+        appointment.setStatus(AppointmentStatus.COMPLETED);
+        audit.record(refund ? "PAYMENT_REFUNDED" : "PAYMENT_VOIDED", AuditOutcome.SUCCESS, Actor.of(caller), "APPOINTMENT",
+                appointmentId.toString(), Map.of("paymentId", paymentId)); // the reason is free text: kept on the payment only
+        return toResponses(List.of(payment)).get(0);
     }
 
     /**
@@ -89,13 +123,13 @@ public class PaymentService {
 
         // Idempotency: skip if we already stored this gateway payment reference
         if (paymentRepository.findByGatewayReference(gatewayReference).isPresent()) {
-            return toResponse(paymentRepository.findByGatewayReference(gatewayReference).get());
+            return toResponses(List.of(paymentRepository.findByGatewayReference(gatewayReference).get())).get(0);
         }
 
         Appointment appointment = appointmentRepository.findById(appointmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Appointment not found for id: " + appointmentId));
 
-        if (paymentRepository.findByAppointmentId(appointmentId).isPresent()) {
+        if (paymentRepository.existsActive(appointmentId)) {
             throw new ResourceInUseException("Payment already recorded for appointment: " + appointmentId);
         }
 
@@ -118,14 +152,12 @@ public class PaymentService {
         appointment.setStatus(AppointmentStatus.PAID);
         appointmentRepository.save(appointment);
 
-        return toResponse(paymentRepository.save(payment));
+        return toResponses(List.of(paymentRepository.save(payment))).get(0);
     }
 
     // Per API_CONTRACT.md: GET /payments → 200 + Payment[]
     public List<PaymentResponse> getAllPayments() {
-        List<PaymentResponse> result = paymentRepository.findAll().stream()
-                .map(this::toResponse)
-                .toList();
+        List<PaymentResponse> result = toResponses(paymentRepository.findAll());
         audit.record("PAYMENT_LIST_VIEWED", AuditOutcome.SUCCESS, Actor.current(), null, null,
                 Map.of("count", result.size()));
         return result;
@@ -222,7 +254,14 @@ public class PaymentService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    private PaymentResponse toResponse(Payment payment) {
+    private List<PaymentResponse> toResponses(List<Payment> payments) {
+        Set<Long> ids = payments.stream().flatMap(p -> Stream.of(p.getRecordedBy(), p.getReversedBy()))
+                .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> names = users.findAllById(ids).stream().collect(Collectors.toMap(User::getId, User::getFullName));
+        return payments.stream().map(p -> toResponse(p, names)).toList();
+    }
+
+    private PaymentResponse toResponse(Payment payment, Map<Long, String> names) {
         return new PaymentResponse(
                 payment.getId(),
                 payment.getAppointment().getId(),
@@ -236,7 +275,11 @@ public class PaymentService {
                 payment.getGcashReference(),
                 payment.getInstallmentMonths(),
                 payment.getGatewayName(),
-                payment.getGatewayReference()
+                payment.getGatewayReference(),
+                payment.getRecordedBy() == null ? null : names.get(payment.getRecordedBy()),
+                payment.getReversedAt(),
+                payment.getReversedBy() == null ? null : names.get(payment.getReversedBy()),
+                payment.getReversalReason()
         );
     }
 }

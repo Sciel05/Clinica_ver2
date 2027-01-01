@@ -7,5 +7,5 @@ public record ClinicalPatientResponse(
         Long id, String name, int age, String contact, String ailment,
         String insuranceProvider,
         boolean archived,
-        List<String> medicalHistory) {
+        List<HistoryEntryResponse> medicalHistory) {
 }
