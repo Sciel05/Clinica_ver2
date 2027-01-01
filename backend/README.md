@@ -133,6 +133,7 @@ CLINICA_TEST_OWNER_PASSWORD=<password of clinica_owner>
 ```
 
 What they cover (docs/SECURITY_SPEC.md 12): the endpoint x role access matrix, generated from the controller mappings so a new endpoint without an expectation fails the build; field filtering and the doctor-patient link; sign-in, lockout and sessions with a movable clock; audit completeness, integrity (privileges, triggers, hash chain, fail-closed) and "no secrets in logs".
-Each run appends one line per test to `target/test-evidence.csv` (date, commit, environment, test, result, tester). The matrix pass rate, audit completeness and BCrypt login latency are printed at the end of the output.
-Not covered: the 15 minute idle expiry (the servlet container's job, not visible through MockMvc).
+Each run appends one line per test to `target/test-evidence.csv` (date, commit, environment, test, input, expected, result, tester, detail); a test that does not state its input and expected result (`@Evidence`) fails. A commit marked `-dirty` had uncommitted changes. The matrix pass rate, audit completeness, BCrypt login latency and audit overhead are printed at the end of the output.
+Idle expiry is tested on a real running server with the timeout shortened to 1 minute (the shortest Tomcat accepts), so `IdleTimeoutTest` takes over a minute; the 15 minute value itself is configuration and is not waited for.
+For audit overhead figures to report, run `AuditOverheadTest` alone, against a MySQL that stores its data on disk.
 
