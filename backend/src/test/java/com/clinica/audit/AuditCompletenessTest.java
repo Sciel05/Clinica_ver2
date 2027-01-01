@@ -224,8 +224,24 @@ class AuditCompletenessTest extends IntegrationTestBase {
                 row("PAYMENT_VOIDED", "SUCCESS", "rita", "APPOINTMENT", a1));
         post(rita, "/api/appointments/" + a1 + "/payment", "{\"amount\":550,\"method\":\"CASH\",\"receivedBy\":\"Rita\"}");
         String refundedId = jdbc.queryForObject("SELECT MAX(id) FROM payments", String.class);
-        expect("payment refunded", () -> post(rita, "/api/payments/" + refundedId + "/reverse", "{\"type\":\"REFUND\",\"reason\":\"returned\"}"),
-                row("PAYMENT_REFUNDED", "SUCCESS", "rita", "APPOINTMENT", a1));
+        String refundPath = "/api/payments/" + refundedId + "/refund-requests";
+        String because = "{\"reason\":\"returned\"}";
+        expect("direct refund blocked", () -> post(rita, "/api/payments/" + refundedId + "/reverse", "{\"type\":\"REFUND\",\"reason\":\"returned\"}"),
+                row("REFUND_BLOCKED", "DENIED", "rita", "APPOINTMENT", a1));
+        expect("refund requested", () -> post(rita, refundPath, because), row("REFUND_REQUESTED", "SUCCESS", "rita", "APPOINTMENT", a1));
+        expect("second refund request blocked", () -> post(rita, refundPath, because), row("REFUND_BLOCKED", "DENIED", "rita", "APPOINTMENT", a1));
+        expect("refund list", () -> get(admin, "/api/admin/refund-requests"), row("REFUND_REQUEST_LIST_VIEWED", "SUCCESS", "admin1", null, null));
+        String toReject = jdbc.queryForObject("SELECT MAX(id) FROM refund_requests", String.class);
+        expect("refund decided by a receptionist", () -> post(rita, "/api/admin/refund-requests/" + toReject + "/approve", null),
+                row("ACCESS_DENIED", "DENIED", "rita", null, null));
+        expect("refund rejected", () -> post(admin, "/api/admin/refund-requests/" + toReject + "/reject", null),
+                row("REFUND_REJECTED", "SUCCESS", "admin1", "APPOINTMENT", a1));
+        post(rita, refundPath, because);
+        String toApprove = jdbc.queryForObject("SELECT MAX(id) FROM refund_requests", String.class);
+        expect("refund approved", () -> post(admin, "/api/admin/refund-requests/" + toApprove + "/approve", null),
+                row("REFUND_APPROVED", "SUCCESS", "admin1", "APPOINTMENT", a1));
+        expect("refund approved twice", () -> post(admin, "/api/admin/refund-requests/" + toApprove + "/approve", null),
+                row("REFUND_BLOCKED", "DENIED", "admin1", "APPOINTMENT", a1));
         expect("appointment cancelled", () -> call(rita, HttpMethod.PATCH, "/api/appointments/" + apptB2.getId() + "/cancel",
                         "{\"reason\":\"patient asked\"}"),
                 row("APPOINTMENT_CANCELLED", "SUCCESS", "rita", "APPOINTMENT", apptB2.getId()));

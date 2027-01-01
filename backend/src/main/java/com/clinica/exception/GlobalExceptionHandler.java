@@ -74,6 +74,11 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(409, ex.getMessage()));
     }
 
+    @ExceptionHandler(RefundBlockedException.class)
+    public ResponseEntity<ApiError> handleRefundBlocked(RefundBlockedException ex) {
+        return ResponseEntity.status(ex.status()).body(new ApiError(ex.status().value(), ex.getMessage()));
+    }
+
     // Malformed JSON, or a value of the wrong type (e.g. "method": "PAYPAL") in the request body
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> handleNotReadable(HttpMessageNotReadableException ex) {

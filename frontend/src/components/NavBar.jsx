@@ -6,7 +6,7 @@ const ROLE_LABELS = { ADMIN: "Administrator", RECEPTIONIST: "Receptionist", DOCT
 export const ROLE_SCREENS = {
   RECEPTIONIST: ["dashboard", "appointments", "patients", "doctors", "payments"],
   DOCTOR: ["dashboard", "appointments", "patients", "doctors"],
-  ADMIN: ["admin", "audit"],
+  ADMIN: ["admin", "refunds", "audit"],
 };
 
 const manila = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" });
@@ -18,6 +18,16 @@ const NAV_ITEMS = [
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+      </svg>
+    ),
+  },
+  {
+    key: "refunds",
+    label: "Refunds",
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <polyline points="9 14 4 9 9 4"></polyline>
+        <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
       </svg>
     ),
   },

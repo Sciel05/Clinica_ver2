@@ -2,9 +2,12 @@ package com.clinica.controller.payment;
 
 import com.clinica.dto.payment.PaymentRequest;
 import com.clinica.dto.payment.PaymentResponse;
+import com.clinica.dto.payment.RefundRequestBody;
+import com.clinica.dto.payment.RefundRequestResponse;
 import com.clinica.dto.payment.ReversePaymentRequest;
 import com.clinica.security.AuthUser;
 import com.clinica.service.payment.PaymentService;
+import com.clinica.service.payment.RefundService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -26,8 +29,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class PaymentController {
 
     private final PaymentService paymentService;
+    private final RefundService refundService;
 
-    public PaymentController(PaymentService paymentService) {
+    public PaymentController(PaymentService paymentService, RefundService refundService) {
+        this.refundService = refundService;
         this.paymentService = paymentService;
     }
 
@@ -38,12 +43,19 @@ public class PaymentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(paymentService.recordPayment(caller, appointmentId, request));
     }
 
-    /** Voids or refunds a payment, which stays on record. */
+    /** Voids a payment, which stays on record. A refund needs a request and a second person's approval. */
     @PostMapping("/api/payments/{id}/reverse")
     @PreAuthorize("hasRole('RECEPTIONIST')")
     public PaymentResponse reversePayment(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id,
                                           @Valid @RequestBody ReversePaymentRequest request) {
         return paymentService.reversePayment(caller, id, request);
+    }
+
+    @PostMapping("/api/payments/{id}/refund-requests")
+    @PreAuthorize("hasRole('RECEPTIONIST')")
+    public ResponseEntity<RefundRequestResponse> requestRefund(@AuthenticationPrincipal AuthUser caller, @PathVariable Long id,
+                                                               @Valid @RequestBody RefundRequestBody body) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(refundService.request(caller, id, body.reason()));
     }
 
     @GetMapping("/api/payments")

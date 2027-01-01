@@ -126,6 +126,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/appointments/{id}/payment").hasRole("RECEPTIONIST")
                         .requestMatchers(HttpMethod.GET, "/api/payments").hasRole("RECEPTIONIST")
                         .requestMatchers(HttpMethod.POST, "/api/payments/{id}/reverse").hasRole("RECEPTIONIST")
+                        .requestMatchers(HttpMethod.POST, "/api/payments/{id}/refund-requests").hasRole("RECEPTIONIST")
                         .anyRequest().denyAll());
         return http.build();
     }

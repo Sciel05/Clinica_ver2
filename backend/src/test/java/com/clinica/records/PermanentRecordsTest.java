@@ -43,6 +43,15 @@ class PermanentRecordsTest extends IntegrationTestBase {
         return post(rita, "/api/payments/" + paymentId + "/reverse", "{\"type\":\"" + type + "\",\"reason\":\"wrong amount\"}");
     }
 
+    /** A refund needs two people since F8: rita asks, the admin approves. */
+    private long requestRefund(long paymentId) throws Exception {
+        return body(post(rita, "/api/payments/" + paymentId + "/refund-requests", "{\"reason\":\"wrong amount\"}")).get("id").asLong();
+    }
+
+    private ResultActions approve(long refundRequestId) throws Exception {
+        return post(admin, "/api/admin/refund-requests/" + refundRequestId + "/approve", null);
+    }
+
     private long pay(Appointment a) throws Exception {
         ResultActions result = post(rita, "/api/appointments/" + a.getId() + "/payment", CASH);
         assertThat(status(result)).isEqualTo(201);
@@ -242,21 +251,23 @@ class PermanentRecordsTest extends IntegrationTestBase {
         assertThat(appointments.findById(apptA1.getId()).orElseThrow().getStatus()).isEqualTo(AppointmentStatus.COMPLETED);
 
         long second = pay(apptA1);
-        assertThat(body(reverse(second, "REFUND")).get("status").asText()).isEqualTo("REFUNDED");
+        assertThat(body(approve(requestRefund(second))).get("status").asText()).isEqualTo("APPROVED");
+        assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE id = ?", String.class, second)).isEqualTo("REFUNDED");
         assertThat(status(patch(rita, apptA1, "cancel", CANCEL))).isEqualTo(200);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payments WHERE appointment_id = ?", Long.class, apptA1.getId())).isEqualTo(2);
     }
 
     @Test
-    @Evidence(input = "The same payment sent twice at once, then the same refund sent twice at once",
+    @Evidence(input = "The same payment sent twice at once, then the same refund approval sent twice at once",
             expected = "201 and 409, then 200 and 409; one payment row and one refund audit row")
     void repeatedSubmissionsCountOnce() throws Exception {
         patch(rita, apptA1, "complete", null);
         Callable<Integer> payment = () -> status(post(rita, "/api/appointments/" + apptA1.getId() + "/payment", CASH));
         assertThat(together(List.of(payment, payment))).containsExactly(201, 409);
         long id = jdbc.queryForObject("SELECT id FROM payments WHERE appointment_id = ?", Long.class, apptA1.getId());
-        long before = auditCount("PAYMENT_REFUNDED");
-        assertThat(together(List.of(() -> status(reverse(id, "REFUND")), () -> status(reverse(id, "REFUND"))))).containsExactly(200, 409);
-        assertThat(auditCount("PAYMENT_REFUNDED") - before).isEqualTo(1);
+        long before = auditCount("REFUND_APPROVED");
+        long refund = requestRefund(id);
+        assertThat(together(List.of(() -> status(approve(refund)), () -> status(approve(refund))))).containsExactly(200, 409);
+        assertThat(auditCount("REFUND_APPROVED") - before).isEqualTo(1);
     }
 }

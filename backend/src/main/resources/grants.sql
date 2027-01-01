@@ -7,7 +7,7 @@
 --   audit_log         SELECT, INSERT                (no UPDATE, no DELETE)
 --   audit_chain_head  SELECT, UPDATE                (the chain's last hash moves forward)
 -- Clinic records are permanent, so it cannot delete them either, and medical history can only be added to:
---   patients, appointments, payments   SELECT, INSERT, UPDATE
+--   patients, appointments, payments, refund_requests   SELECT, INSERT, UPDATE
 --   patient_medical_history            SELECT, INSERT
 -- A new table needs a block here, or the application cannot touch it.
 
@@ -37,6 +37,11 @@ EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
 SET @sql = CONCAT('GRANT SELECT, INSERT, UPDATE ON `', DATABASE(), '`.`payments` TO ''clinica_app''@''%''');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = CONCAT('GRANT SELECT, INSERT, UPDATE ON `', DATABASE(), '`.`refund_requests` TO ''clinica_app''@''%''');
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
