@@ -3,6 +3,7 @@ package com.clinica.controller.admin;
 import com.clinica.dto.admin.AuditCheckpoint;
 import com.clinica.dto.admin.AuditPageResponse;
 import com.clinica.dto.admin.ChainVerificationResponse;
+import com.clinica.dto.admin.CheckpointStatusResponse;
 import com.clinica.security.AuthUser;
 import com.clinica.service.audit.Actor;
 import com.clinica.service.audit.AuditAdminService;
@@ -53,6 +54,11 @@ public class AdminAuditController {
     public ChainVerificationResponse verifyAgainst(@AuthenticationPrincipal AuthUser caller,
                                                    @Valid @RequestBody AuditCheckpoint checkpoint) {
         return service.verify(caller, checkpoint);
+    }
+
+    @GetMapping("/checkpoint-status")
+    public CheckpointStatusResponse checkpointStatus() {
+        return service.checkpointStatus();
     }
 
     /** A POST because it writes an audit row. */

@@ -20,6 +20,9 @@ public interface AuditLogRepository extends Repository<AuditLog, Long> {
     /** The newest row. */
     Optional<AuditLog> findTopByOrderByIdDesc();
 
+    /** The last time something happened. */
+    Optional<AuditLog> findTopByActionOrderByIdDesc(String action);
+
     @Query("""
             select a from AuditLog a
             where (:from is null or a.occurredAt >= :from)

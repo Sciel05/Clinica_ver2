@@ -8,6 +8,7 @@ export const adminApi = {
   // checkpoint: a file saved earlier with auditCheckpoint, or null
   verifyAuditChain: (checkpoint) =>
     checkpoint ? api.post("/admin/audit-logs/verify", checkpoint) : api.get("/admin/audit-logs/verify"),
+  checkpointStatus: () => api.get("/admin/audit-logs/checkpoint-status"),
   auditCheckpoint: () => api.post("/admin/audit-logs/checkpoint"),
   listReversalRequests: () => api.get("/admin/reversal-requests"),
   // decision: "approve" | "reject"

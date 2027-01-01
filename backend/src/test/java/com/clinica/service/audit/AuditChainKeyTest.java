@@ -48,7 +48,7 @@ class AuditChainKeyTest {
     void emptyLog() {
         head.setLastHash("0".repeat(64));
         audit = service(KEY);
-        admin = new AuditAdminService(logs(), heads(), audit, JsonMapper.builder().build());
+        admin = new AuditAdminService(logs(), heads(), audit, JsonMapper.builder().build(), null, 7);
     }
 
     private static AuditChainHead newHead() {
@@ -215,7 +215,7 @@ class AuditChainKeyTest {
     void anotherKeyDoesNotVerifyTheLog() {
         keyedRows(2);
         AuditService other = service("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
-        assertThat(new AuditAdminService(logs(), heads(), other, JsonMapper.builder().build()).verify(ADMIN, null).firstBrokenId()).isEqualTo(1);
+        assertThat(new AuditAdminService(logs(), heads(), other, JsonMapper.builder().build(), null, 7).verify(ADMIN, null).firstBrokenId()).isEqualTo(1);
     }
 
     @Test

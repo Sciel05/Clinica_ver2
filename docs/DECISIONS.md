@@ -18,6 +18,7 @@ or standard, and none of these ideas is new by itself.
 | F8 | One receptionist could void or refund a payment alone | A receptionist requests, a different person (admin) approves |
 | F9 | The application changed its own tables at startup and held the owner password | A separate command does it; the application refuses to start with that password |
 | F10 | A note being typed was lost when the session ended | A draft is kept on the server for its author, for 72 hours |
+| F11 | Nothing reminded the admin to save an audit checkpoint | A reminder every 7 days, until it is done |
 
 ## F1. Who wrote a medical note, and when (playbook phase 1)
 - **Problem:** `patient_medical_history` held only text, so nobody could tell who wrote an entry or when.
@@ -79,7 +80,7 @@ or standard, and none of these ideas is new by itself.
 | Rebuild the whole log without the key | Found | Found |
 | The same, then a restart of the system, which closes it off as "old" | **Not found** (every old row is then counted as written before the key) | Found |
 
-- **Still possible:** whoever has both the database and the key can forge everything after the last checkpoint. A false event the system itself records is not detected. Rows removed after the last checkpoint are not found. Nothing forces the admin to save checkpoints.
+- **Still possible:** whoever has both the database and the key can forge everything after the last checkpoint. A false event the system itself records is not detected. Rows removed after the last checkpoint are not found. Nothing forces the admin to save checkpoints; since F11 there is a reminder.
 - **The key must not change or be lost:** the existing log would no longer verify. Changing it is not supported.
 - **Tests:** `AuditChainKeyTest`, and `AuditIntegrityTest` on a real database. A failed audit write still cancels the action (`AuditFailClosedTest`).
 
@@ -128,9 +129,18 @@ or standard, and none of these ideas is new by itself.
   - The text is stored unencrypted, like the notes themselves.
 - **Tests:** `NoteDraftTest`.
 
+## F11. A reminder to save an audit checkpoint every 7 days
+- **Problem:** the checkpoint (F7) is what shows that the end of the log was removed, but only if someone saves it, and nothing reminded the admin.
+- **Change:** every admin screen shows when a checkpoint was last saved. After 7 days it becomes a warning with a button, and it stays until a new one is saved. Viewing or verifying the log does not clear it.
+- **Where the file goes:** outside the system, such as on a USB drive. Otherwise an attacker could change the log and its proof together. The reminder says so.
+- **Why 7 days:** the group's decision. The closest comparison we found is the US Defense Department's Application Security and Development STIG, rule V-222506. It asks for audit records to be backed up at least every seven days onto a different system. It is about backing up the records themselves, and only for applications with a built-in backup, so it is a **comparable benchmark and not a rule about checkpoints**. We do not meet it: a checkpoint holds one hash, not the records.
+- **What it means:** rows removed since the last checkpoint are not noticed, so up to 7 days of events, or more if the reminder is ignored. An automatic daily checkpoint would be stronger.
+- **Limit:** the system knows that the file was downloaded, not where it was put or whether it still exists.
+- **Tests:** `CheckpointReminderTest`.
+
 ## Not done
 - **Retention.** Nothing is deleted, and there is no retention period yet. RA 10173 Sec. 11(e) says data is kept only as long as necessary, so "keep everything" needs a limit decided by the clinic.
-- **Checkpoint reminders** and partial refunds.
+- **Partial refunds.**
 
 ## Sources
 Cite a source in the paper only after reading it yourselves to the level you cite.
@@ -140,6 +150,7 @@ Cite a source in the paper only after reading it yourselves to the level you cit
 | RA 10173 (Data Privacy Act of 2012), Secs. 11, 16, 20 | Text, on [lawphil.net](https://lawphil.net/statutes/repacts/ra2012/ra_10173_2012.html) (the official site refused automated reading) |
 | NIST SP 800-53 Rev. 5, AU-9, AU-9(2), AU-9(3), AC-5 | Control text, on the [csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/au/au-9/) copy, not NIST's own PDF |
 | athenahealth, "User Guide: Record Access Restriction" | The [help page](https://help.athenahealth.com/Ohelp/Content/Features/C_Record_Access_Restriction_A.htm), read 1 January 2027; it shows no date or version |
+| DISA, Application Security and Development STIG, rule V-222506 | The rule's text on [STIG Viewer](https://www.stigviewer.com/stigs/application_security_and_development/2025-09-09/finding/V-222506), a third-party copy, not DISA's own file |
 | WCAG 2.2, criterion 2.2.6 Timeouts (level AAA) | W3C's [explanation page](https://www.w3.org/WAI/WCAG22/Understanding/timeouts.html), updated 6 September 2026 |
 | University of Toledo Medical Center, policy 3364-87-42 "Documentation Standards", effective January 2026 | The [policy](https://www.utoledo.edu/policies/utmc/medical_staff/pdfs/3364-87-42.pdf), its ambulatory section. One US hospital's own rule |
 | RFC 2104, HMAC (Krawczyk, Bellare, Canetti, 1997) | [Full text](https://www.rfc-editor.org/rfc/rfc2104) |

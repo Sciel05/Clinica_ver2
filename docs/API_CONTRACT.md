@@ -146,6 +146,7 @@ Recording a payment fails with:
 |---|---|---|---|---|
 | GET | `/admin/audit-logs/verify` | — | 200 + result | checks the whole chain |
 | POST | `/admin/audit-logs/checkpoint` | — | 200 + Checkpoint | newest row, to keep outside the system |
+| GET | `/admin/audit-logs/checkpoint-status` | — | 200 + `{lastSavedAt, everyDays, due}` | `lastSavedAt` is null if none was ever saved |
 | POST | `/admin/audit-logs/verify` | Checkpoint | 200 + result | also checks that the checkpoint's row is still there |
 
 **Checkpoint:** `{rowId, rowHash, takenAt, seal}`, sent back unchanged.

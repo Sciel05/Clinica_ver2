@@ -3,7 +3,9 @@ package com.clinica.service.audit;
 import com.clinica.dto.admin.AuditCheckpoint;
 import com.clinica.dto.admin.AuditLogResponse;
 import com.clinica.dto.admin.AuditPageResponse;
+import com.clinica.config.ClinicTime;
 import com.clinica.dto.admin.ChainVerificationResponse;
+import com.clinica.dto.admin.CheckpointStatusResponse;
 import com.clinica.exception.InvalidRecordDataException;
 import com.clinica.model.audit.AuditChainHead;
 import com.clinica.model.audit.AuditLog;
@@ -11,10 +13,12 @@ import com.clinica.model.audit.AuditOutcome;
 import com.clinica.repository.audit.AuditChainHeadRepository;
 import com.clinica.repository.audit.AuditLogRepository;
 import com.clinica.security.AuthUser;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -35,8 +39,13 @@ public class AuditAdminService {
     private final AuditChainHeadRepository head;
     private final AuditService audit;
     private final JsonMapper json;
+    private final ClinicTime time;
+    private final int checkpointEveryDays;
 
-    public AuditAdminService(AuditLogRepository logs, AuditChainHeadRepository head, AuditService audit, JsonMapper json) {
+    public AuditAdminService(AuditLogRepository logs, AuditChainHeadRepository head, AuditService audit, JsonMapper json,
+                             ClinicTime time, @Value("${clinica.audit.checkpoint-every-days}") int checkpointEveryDays) {
+        this.time = time;
+        this.checkpointEveryDays = checkpointEveryDays;
         this.logs = logs;
         this.head = head;
         this.audit = audit;
@@ -141,6 +150,17 @@ public class AuditAdminService {
         audit.record("AUDIT_CHAIN_VERIFIED", result.valid() ? AuditOutcome.SUCCESS : AuditOutcome.FAILURE,
                 Actor.of(caller), null, null, details);
         return result;
+    }
+
+    /**
+     * Whether the admin should save a checkpoint (docs/DECISIONS.md F11). The log itself says when one was last
+     * downloaded. Not audited: it shows no entry of the log.
+     */
+    @Transactional(readOnly = true)
+    public CheckpointStatusResponse checkpointStatus() {
+        Instant last = logs.findTopByActionOrderByIdDesc("AUDIT_CHECKPOINT_EXPORTED").map(AuditLog::getOccurredAt).orElse(null);
+        boolean due = last == null || !last.plus(Duration.ofDays(checkpointEveryDays)).isAfter(time.instant());
+        return new CheckpointStatusResponse(last, checkpointEveryDays, due);
     }
 
     private Map<String, Object> parse(String storedDetails) {

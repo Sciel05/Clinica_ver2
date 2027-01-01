@@ -2582,6 +2582,23 @@ body {
   padding: 1rem 0 0;
 }
 
+.checkpoint-reminder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.checkpoint-reminder > span {
+  flex: 1 1 20rem;
+}
+
+.checkpoint-note {
+  margin: 0 0 1rem;
+}
+
 .audit-ok {
   margin: 0 0 1rem;
   padding: 0.7rem 0.9rem;

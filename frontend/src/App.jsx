@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "./auth/AuthContext.jsx";
 import NavBar, { ROLE_SCREENS } from "./components/NavBar.jsx";
+import CheckpointReminder from "./components/CheckpointReminder.jsx";
 import SessionWarning from "./components/SessionWarning.jsx";
 import LoadingSpinner from "./components/LoadingSpinner.jsx";
 import DashboardScreen from "./screens/dashboard/DashboardScreen.jsx";
@@ -63,6 +64,7 @@ export default function App() {
           </p>
         </header>
         <main className="app-content">
+          {user.role === "ADMIN" && <CheckpointReminder />}
           <ActiveScreen />
         </main>
       </div>

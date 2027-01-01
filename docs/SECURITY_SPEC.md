@@ -213,6 +213,7 @@ Keep all audit records; no deletion in the prototype. A formal retention policy 
 | GET | `/api/admin/audit-logs?from&to&actor&action&page&size` | ADMIN |
 | GET, POST | `/api/admin/audit-logs/verify` | ADMIN (POST compares with a checkpoint) |
 | POST | `/api/admin/audit-logs/checkpoint` | ADMIN |
+| GET | `/api/admin/audit-logs/checkpoint-status` | ADMIN. Drives the 7-day reminder, [DECISIONS.md](DECISIONS.md) F11 |
 | PATCH | `/api/appointments/{id}/cancel` | RECEPTIONIST. Body `{reason}`. Replaces `DELETE /api/appointments/{id}` |
 | POST | `/api/payments/{id}/reversal-requests` | RECEPTIONIST. Body `{type: VOID or REFUND, reason}` |
 | GET | `/api/admin/reversal-requests` | ADMIN |

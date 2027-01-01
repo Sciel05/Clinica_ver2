@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { adminApi } from "../../api/admin.js";
+import { saveCheckpoint } from "../../utils/checkpoint.js";
 import LoadingSpinner from "../../components/LoadingSpinner.jsx";
 import ErrorBanner from "../../components/ErrorBanner.jsx";
 
@@ -122,19 +123,6 @@ export default function AuditLogScreen() {
     setFilters(EMPTY_FILTERS);
   }
 
-  async function saveCheckpoint() {
-    try {
-      const checkpoint = await adminApi.auditCheckpoint();
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([JSON.stringify(checkpoint, null, 2)], { type: "application/json" }));
-      link.download = `clinica-audit-checkpoint-${checkpoint.rowId}.json`;
-      link.click();
-      URL.revokeObjectURL(link.href);
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
   async function verifyWithFile(event) {
     const file = event.target.files[0];
     event.target.value = ""; // so the same file can be chosen again
@@ -179,7 +167,7 @@ export default function AuditLogScreen() {
             <button type="button" className="secondary-btn" disabled={verifying} onClick={() => verifyChain(null)}>
               {verifying ? "Verifying…" : "Verify chain"}
             </button>
-            <button type="button" className="secondary-btn" onClick={saveCheckpoint}
+            <button type="button" className="secondary-btn" onClick={() => saveCheckpoint().catch((err) => setError(err.message))}
               title="Download the newest entry's ID and hash. Keep the file outside this system.">
               Save checkpoint
             </button>
