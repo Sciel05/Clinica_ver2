@@ -13,7 +13,7 @@ Clinica is a clinic management web app for a **single small outpatient clinic** 
 
 - **Backend:** Java 21, Spring Boot 4.1 (Web, Data JPA, Validation), Maven wrapper. Package root `com.clinica` with layers `controller/`, `service/`, `repository/`, `model/`, `dto/`, `exception/`, `config/`, `client/`.
 - **Frontend:** React 19 + Vite, plain `fetch` through `frontend/src/api/client.js`. Screens in `frontend/src/screens/*`.
-- **Database:** MySQL 8.4 (Docker Compose). Schema is owned by `backend/src/main/resources/schema.sql`, which runs on **every** startup (`spring.sql.init.mode=always`, `ddl-auto=none`). All schema changes go there as idempotent statements (follow the existing `information_schema` check pattern).
+- **Database:** MySQL 8.4 (Docker Compose). Schema is owned by `backend/src/main/resources/schema.sql`, which the separate `update-database` command runs (never the application: `spring.sql.init.mode=never`, `ddl-auto=none`; [DECISIONS.md](DECISIONS.md) F9). All schema changes go there as idempotent statements (follow the existing `information_schema` check pattern).
 - **Errors:** all API errors use the existing `ApiError {status, message}` shape via `GlobalExceptionHandler`. Keep that shape for 401/403 too.
 
 **Current security state (before this work):** no login, no roles, no sessions, no audit trail. Every `/api/**` endpoint is public. Doctor salary and patient medical history are returned to anyone.
@@ -178,7 +178,7 @@ Passwords (even wrong ones), TOTP codes or secrets, raw session IDs, CSRF tokens
 1. **No edit/delete in the app:** no endpoint, service or repository method updates or deletes audit rows (repository exposes save + read queries only).
 2. **DB triggers:** `BEFORE UPDATE` and `BEFORE DELETE` triggers on `audit_log` that `SIGNAL SQLSTATE '45000'`. Write each trigger as a single statement (no `BEGIN…END`) so Spring's script runner can execute it; use `DROP TRIGGER IF EXISTS` first so it stays idempotent.
 3. **Hash chain:** `row_hash = HMAC-SHA-256(CLINICA_AUDIT_KEY, prev_hash || canonical(occurred_at, actor_user_id, actor_username, actor_role, action, target_type, target_id, outcome, details, ip_address, session_ref))`. The first row uses 64 zeros as `prev_hash`. Appends must be serialized (e.g. lock a single-row `audit_chain_head` table `FOR UPDATE` inside the transaction). `GET /api/admin/audit-logs/verify` recomputes the chain and reports the first broken row. Rows from before the key use plain SHA-256 and are accepted only ahead of the first keyed row. `POST /api/admin/audit-logs/checkpoint` exports the newest row's id and hash to keep elsewhere; `POST …/verify` also checks against it. What each finds and misses: [DECISIONS.md](DECISIONS.md) F7.
-4. **Separate DB accounts:** the runtime datasource user (`clinica_app`) has `SELECT, INSERT, UPDATE, DELETE` on application tables (no `DELETE` on patients, appointments, payments and void/refund requests; only `SELECT, INSERT` on medical history) but **only `SELECT, INSERT` on `audit_log` and `UPDATE` on `audit_chain_head`**. Schema initialization runs as a different owner user through `spring.sql.init.username` / `spring.sql.init.password` (`clinica_owner`, DDL rights). Create both users with a Docker init script (`docker/mysql-init/*.sql`, mounted at `/docker-entrypoint-initdb.d`). Credentials come from `.env` only. This keeps audit and business writes in one transaction (needed for fail-closed) while preventing the app account from altering logs.
+4. **Separate DB accounts:** the runtime datasource user (`clinica_app`) has `SELECT, INSERT, UPDATE, DELETE` on application tables (no `DELETE` on patients, appointments, payments and void/refund requests; only `SELECT, INSERT` on medical history) but **only `SELECT, INSERT` on `audit_log` and `UPDATE` on `audit_chain_head`**. Schema changes run as a different owner user (`clinica_owner`, DDL rights) in the separate `update-database` command. The application refuses to start if it can read the owner's password, or if the tables are from other scripts. Create both users with a Docker init script (`docker/mysql-init/*.sql`, mounted at `/docker-entrypoint-initdb.d`). Credentials come from `.env` only. This keeps audit and business writes in one transaction (needed for fail-closed) while preventing the app account from altering logs.
 - Limitation to state in the paper: a MySQL root/owner user can still bypass these controls; the hash chain makes such tampering **detectable**, not impossible.
 
 ### 7.6 Retention
@@ -363,6 +363,6 @@ Source links:
 - Never log passwords, codes, secrets, session IDs or clinical text.
 - Never trust client-supplied IDs for ownership; derive identity from the `SecurityContext`.
 - Keep the existing `ApiError` response shape and the existing validation and business rules unless this spec changes them.
-- Keep `schema.sql` idempotent; it runs on every startup.
+- Keep `schema.sql` idempotent; the `update-database` command may run it at any time.
 - Use fictitious data only.
 - Small, reviewable commits per step in §15. Ask before touching anything listed as out of scope or as an open decision.

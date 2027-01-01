@@ -69,7 +69,7 @@ This starts a MySQL 8.4 container pre-configured with:
 - **Passwords**: the ones you set in `.env`
 - **Port**: `3306`
 
-> **Note**: Database tables and constraints are initialized automatically by Spring Boot upon application startup. No manual SQL import is required.
+> **Note**: The tables are created by one command in Step 2. No manual SQL import is required.
 
 > **Used an older version of Clinica?** The accounts are created only on an empty data volume. Run `docker compose down -v` first. **This deletes all data in the database.**
 
@@ -94,7 +94,6 @@ This starts a MySQL 8.4 container pre-configured with:
 
 3. Open `backend/.env` and fill in:
    - `DB_PASSWORD`: same as `CLINICA_APP_PASSWORD`
-   - `DB_OWNER_PASSWORD`: same as `CLINICA_OWNER_PASSWORD`
    - `CLINICA_ADMIN_INITIAL_PASSWORD`: your first admin password (at least 12 characters, with a letter and a digit)
    - `CLINICA_MFA_KEY` and `CLINICA_AUDIT_KEY`: two different random keys, each generated with:
      - **Linux / macOS**:
@@ -108,7 +107,21 @@ This starts a MySQL 8.4 container pre-configured with:
 
    > Keep this key. Changing it breaks existing authenticator enrollments.
 
-4. Start the Spring Boot backend server:
+   > Do **not** put the owner password here. The application refuses to start if it finds `DB_OWNER_PASSWORD` in `backend/.env`. If you have that line from an older version, delete it.
+
+4. Create or update the database tables. Do this **the first time, and again whenever the application says the tables do not match** (for example after a `git pull`):
+   - **Linux / macOS**:
+     ```bash
+     ./mvnw spring-boot:run "-Dspring-boot.run.arguments=update-database"
+     ```
+   - **Windows**:
+     ```powershell
+     .\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=update-database"
+     ```
+
+   It reads `CLINICA_OWNER_PASSWORD` from the `.env` in the project's main folder, so run it from `backend/`. Running it again keeps your data. With real data, make a backup first.
+
+5. Start the Spring Boot backend server:
    - **Linux / macOS**:
      ```bash
      ./mvnw spring-boot:run
@@ -207,7 +220,7 @@ Full details: [`docs/SECURITY_SPEC.md`](docs/SECURITY_SPEC.md).
 |---|---|---|
 | `DB_URL` | `jdbc:mysql://localhost:3306/clinica` | JDBC connection URL |
 | `DB_USERNAME` / `DB_PASSWORD` | `clinica_app` / *(empty)* | Runtime database account |
-| `DB_OWNER_USERNAME` / `DB_OWNER_PASSWORD` | `clinica_owner` / *(empty)* | Schema owner, used at startup |
+| `DB_OWNER_USERNAME` | `clinica_owner` | Account used by `update-database`. Its password is `CLINICA_OWNER_PASSWORD` in the root `.env`, never here |
 | `CLINICA_GRANTS` | *(commented out)* | Set to `grants-none` only for an old single-account database (weaker audit protection) |
 | `SERVER_PORT` | `8080` | HTTP port |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Allowed frontend origins |
@@ -267,9 +280,11 @@ This packs only committed files, so `.env` secrets, `node_modules/`, `target/` a
 1. **`docker compose up` says to set a password:** fill in all three passwords in the root `.env`.
 2. **Port 3306 is already in use:** change `MYSQL_PORT` in the root `.env` and the port in `DB_URL` (and `CLINICA_TEST_DB_URL`).
 3. **Backend gets "Access denied" from MySQL:** check that the passwords in `backend/.env` match the root `.env`. If the volume existed before these accounts, see the note in Step 1.
-4. **Backend fails at startup over the admin account:** set `CLINICA_ADMIN_INITIAL_PASSWORD` to a password that meets the policy.
-5. **Authenticator codes are rejected:** check that the clocks on your phone and computer are correct.
-6. **Account is locked:** wait 15 minutes, or have an admin unlock it.
+4. **"The database tables do not match this version":** run the `update-database` command from Step 2.
+5. **"The running application must not have the database owner's password":** delete the `DB_OWNER_PASSWORD` line from `backend/.env`.
+6. **Backend fails at startup over the admin account:** set `CLINICA_ADMIN_INITIAL_PASSWORD` to a password that meets the policy.
+7. **Authenticator codes are rejected:** check that the clocks on your phone and computer are correct.
+8. **Account is locked:** wait 15 minutes, or have an admin unlock it.
 
 ---
 

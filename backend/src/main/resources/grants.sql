@@ -1,6 +1,6 @@
 -- Runtime privileges for the application account (docs/SECURITY_SPEC.md 7.5, control 4).
--- Runs after schema.sql, as the schema owner (clinica_owner, which holds GRANT OPTION on this database), on
--- every startup. MySQL cannot grant on a table that does not exist yet, so this cannot live in the Docker
+-- Runs after schema.sql, as the schema owner (clinica_owner, which holds GRANT OPTION on this database), every
+-- time the update-database command runs. MySQL cannot grant on a table that does not exist yet, so this cannot live in the Docker
 -- init script. The database name is looked up so the same file serves clinica and clinica_test.
 --
 -- clinica_app may read and write the application tables, but on the audit trail it may only append:
@@ -10,6 +10,11 @@
 --   patients, appointments, payments, reversal_requests   SELECT, INSERT, UPDATE
 --   patient_medical_history            SELECT, INSERT
 -- A new table needs a block here, or the application cannot touch it.
+
+SET @sql = CONCAT('GRANT SELECT ON `', DATABASE(), '`.`schema_version` TO ''clinica_app''@''%''');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 SET @sql = CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON `', DATABASE(), '`.`doctors` TO ''clinica_app''@''%''');
 PREPARE stmt FROM @sql;

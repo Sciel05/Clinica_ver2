@@ -106,5 +106,7 @@ Never deleted.
 
 Databases created before these columns and constraints existed are
 upgraded in place by guarded `ALTER` statements at the end of `schema.sql`
-(each checks `information_schema` first, so startup stays idempotent).
+(each checks `information_schema` first, so the scripts can run again at any time).
+The `update-database` command runs them and records a SHA-256 of both scripts in `schema_version` (one row:
+`id`, `fingerprint`, `updated_at`), which the application compares at startup.
 

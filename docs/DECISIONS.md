@@ -16,6 +16,7 @@ or standard, and none of these ideas is new by itself.
 | F6 | A wrong payment could only be deleted | It is voided or refunded, and stays on record |
 | F7 | Someone controlling the database could rebuild the audit log unnoticed | Hashes need a key kept outside the database, and a checkpoint can be kept elsewhere |
 | F8 | One receptionist could void or refund a payment alone | A receptionist requests, a different person (admin) approves |
+| F9 | The application changed its own tables at startup and held the owner password | A separate command does it; the application refuses to start with that password |
 
 ## F1. Who wrote a medical note, and when (playbook phase 1)
 - **Problem:** `patient_medical_history` held only text, so nobody could tell who wrote an entry or when.
@@ -99,8 +100,19 @@ or standard, and none of these ideas is new by itself.
   - The system records the refund; it does not move money.
 - **Tests:** `ReversalApprovalTest`, `AccessMatrixTest`, `AuditCompletenessTest`.
 
+## F9. Changing the tables is a separate step
+- **Problem:** the application ran the table scripts at every start, with the owner account. So the owner password sat in the running application's settings. Whoever broke into the application could read it and, with it, erase the audit log and records that the application's own account cannot touch.
+- **Change:** the command `update-database` runs the scripts and stops. It reads the owner password from the project's main `.env`. The application no longer runs any script.
+- **Two checks at startup:** the application refuses to start if it finds the owner password in its settings, and if the tables come from other scripts than its own. The second compares a SHA-256 of the scripts, so nobody has to remember to raise a version number.
+- **Why:** the playbook asks for it, and it follows least privilege.
+- **Cost:** one more command on first setup and after each change to the tables.
+- **Limits:**
+  - On a developer's computer both `.env` files are on the same disk. Someone who can read all files there still finds the password. In real use the command should run from another machine or account.
+  - The check compares scripts, not tables. Someone who changes a table by hand as the owner is not noticed.
+  - If a script fails halfway, earlier statements stay, because MySQL cannot undo table changes. The command says so and can be run again.
+- **Tests:** `DatabaseUpdateTest`. Also tried with the real program: an old database is refused, updated by the command, then accepted.
+
 ## Not done
-- **Separate migration step.** The playbook asks for schema changes to be separate from application startup. They still run at startup, as the owner account. The running application uses an account that cannot change tables, but the owner password is still in the application's environment.
 - **Unsent notes.** A note being typed is lost if the session ends. The playbook asks for a proposal first.
 - **Retention.** Nothing is deleted, and there is no retention period yet. RA 10173 Sec. 11(e) says data is kept only as long as necessary, so "keep everything" needs a limit decided by the clinic.
 - **Checkpoint reminders** and partial refunds.

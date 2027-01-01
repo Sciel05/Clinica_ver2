@@ -1,4 +1,12 @@
 -- Mirrors docs/DATA_MODEL.md. Keep both in sync.
+-- Run by the update-database command, as the schema owner. It can be run again at any time.
+
+-- Which version of these scripts the database has. The application refuses to start on another one.
+CREATE TABLE IF NOT EXISTS schema_version (
+    id          TINYINT PRIMARY KEY CHECK (id = 1),
+    fingerprint CHAR(64) NOT NULL,      -- SHA-256 of schema.sql and grants.sql
+    updated_at  DATETIME(3) NOT NULL    -- UTC
+);
 
 CREATE TABLE IF NOT EXISTS doctors (
     id                 BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -124,7 +132,7 @@ CREATE TABLE IF NOT EXISTS payments (
 -- Upgrades for databases created before the columns/constraints above existed.
 -- CREATE TABLE IF NOT EXISTS doesn't alter an existing table, and MySQL has no
 -- ADD COLUMN / ADD CONSTRAINT IF NOT EXISTS, so each change checks
--- information_schema first and runs only when missing. Safe on every startup.
+-- information_schema first and runs only when missing. Safe to run again.
 -- Keep each definition identical to the CREATE TABLE above.
 
 -- The first versions of these two rules did not know VOID and REFUNDED: drop them here, the blocks below add the new ones.
@@ -240,7 +248,7 @@ PREPARE stmt FROM @ddl;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- === New column migrations (safe on every startup) ===
+-- === New column migrations (safe to run again) ===
 
 SET @ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'appointments' AND COLUMN_NAME = 'status') = 0,
@@ -315,7 +323,7 @@ PREPARE stmt FROM @ddl;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- === PayMongo Gateway columns (safe on every startup) ===
+-- === PayMongo Gateway columns (safe to run again) ===
 
 -- Add gateway_name column if missing
 SET @ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS
