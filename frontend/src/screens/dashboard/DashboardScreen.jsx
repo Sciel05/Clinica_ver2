@@ -45,6 +45,7 @@ export default function DashboardScreen() {
   const [doctors, setDoctors] = useState([]);
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false); // false after a failed load: an empty table would look like a free day
   const [error, setError] = useState(null);
   const [actioningId, setActioningId] = useState(null);
   const [, setStatusVersion] = useState(0);
@@ -70,14 +71,15 @@ export default function DashboardScreen() {
     try {
       setError(null);
       const [apptsRes, patientsRes, docsRes] = await Promise.all([
-        getAppointments().catch(() => []),
-        getPatients().catch(() => []),
-        getDoctors().catch(() => []),
+        getAppointments(),
+        getPatients(),
+        getDoctors(),
       ]);
 
       setAppointments(Array.isArray(apptsRes) ? apptsRes : []);
       setPatients(Array.isArray(patientsRes) ? patientsRes : []);
       setDoctors(Array.isArray(docsRes) ? docsRes : []);
+      setLoaded(true);
     } catch (err) {
       setError(err.message || "Failed to load dashboard data");
     } finally {
@@ -166,6 +168,13 @@ export default function DashboardScreen() {
     : "";
   const selectedFormattedDate = formatDate(calSelectedDate);
 
+  // A doctor's dashboard shows only their own hours (docs/SECURITY_SPEC.md 4)
+  const ownSchedule = [...(doctors.find((d) => d.id === user.doctorId)?.schedules ?? [])].sort(
+    (a, b) =>
+      ((JAVA_DAY_NAMES.indexOf(a.dayOfWeek) + 6) % 7) - ((JAVA_DAY_NAMES.indexOf(b.dayOfWeek) + 6) % 7) ||
+      a.startTime.localeCompare(b.startTime),
+  );
+
   // Filter doctors with shifts scheduled for today
   const todayDoctorsList = [];
   doctors.forEach((doc) => {
@@ -198,6 +207,8 @@ export default function DashboardScreen() {
     );
   }
 
+  if (!loaded) return <ErrorBanner message={`The dashboard could not be loaded: ${error}`} />;
+
   return (
     <div className="dashboard-view">
       {error && <ErrorBanner message={error} />}
@@ -219,7 +230,7 @@ export default function DashboardScreen() {
 
           {appointments.length === 0 ? (
             <div className="appt-empty-state">
-              <p className="empty-notice">No appointments found in the database. You can book an appointment under the Appointments tab.</p>
+              <p className="empty-notice">{isDoctor ? "You have no appointments." : "No appointments found in the database. You can book an appointment under the Appointments tab."}</p>
             </div>
           ) : sortedDayAppointments.length === 0 ? (
             <div className="appt-empty-state">
@@ -272,7 +283,7 @@ export default function DashboardScreen() {
                               value="SCHEDULED"
                               disabled={actioningId === appt.id}
                               onChange={(e) => handleStatusChange(appt.id, e.target.value)}
-                              title="Change status or cancel appointment"
+                              title={isDoctor ? "Mark the visit completed" : "Change status or cancel appointment"}
                             >
                               <option value="SCHEDULED">Scheduled</option>
                               <option value="COMPLETED" disabled={!hasStarted(appt)}>Mark Completed</option>
@@ -284,7 +295,7 @@ export default function DashboardScreen() {
                               value="COMPLETED"
                               disabled={actioningId === appt.id || isDoctor}
                               onChange={(e) => handleStatusChange(appt.id, e.target.value)}
-                              title="Completed — ready for payment in Payments tab"
+                              title={isDoctor ? "Completed" : "Completed — ready for payment in Payments tab"}
                             >
                               <option value="COMPLETED">Completed</option>
                               {!isDoctor && <option value="CANCEL">✕ Cancel</option>}
@@ -374,14 +385,48 @@ export default function DashboardScreen() {
             <span className="metric-desc">Consultations done or paid today</span>
           </div>
           <div className="metric-card">
-            <span className="metric-label">Total Registered Doctors</span>
-            <div className="metric-value">{doctors.length}</div>
-            <span className="metric-desc">Active Clinical Staff</span>
+            <span className="metric-label">{isDoctor ? "Still To See Today" : "Total Registered Doctors"}</span>
+            <div className="metric-value">{isDoctor ? totalVisits - completedOrPaid : doctors.length}</div>
+            <span className="metric-desc">{isDoctor ? "Scheduled, not completed yet" : "Active Clinical Staff"}</span>
           </div>
         </div>
       </section>
 
-      {/* 3. Daily Doctor Availability (Filtered for Today's Shifts) */}
+      {/* 3. A doctor's own hours, or today's shifts of all doctors */}
+      {isDoctor ? (
+        <section className="dash-card">
+          <h2 className="dash-card-title">My Weekly Schedule</h2>
+          {ownSchedule.length === 0 ? (
+            <p className="empty-notice">No clinic hours are recorded for you. Ask the front desk to add them.</p>
+          ) : (
+            <div className="table-responsive">
+              <table className="dash-table">
+                <thead>
+                  <tr>
+                    <th>Day</th>
+                    <th>Hours</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ownSchedule.map((s) => (
+                    <tr key={`${s.dayOfWeek}-${s.startTime}`}>
+                      <td>
+                        {s.dayOfWeek.charAt(0) + s.dayOfWeek.slice(1).toLowerCase()}
+                        {s.dayOfWeek === todayDayName && <strong> (Today)</strong>}
+                      </td>
+                      <td>
+                        <span className="time-range-badge">
+                          {formatTimeTo12h(s.startTime)} – {formatTimeTo12h(s.endTime)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : (
       <section className="dash-card">
         <div className="section-header-row">
           <div>
@@ -454,6 +499,7 @@ export default function DashboardScreen() {
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }

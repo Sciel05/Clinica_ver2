@@ -71,7 +71,7 @@ Clinica Management System
 
 | Sitemap Item | Component Path | Main Backend APIs Used | Description |
 |---|---|---|---|
-| **Dashboard** | `src/screens/dashboard/DashboardScreen.jsx` | `GET /api/appointments`<br>`GET /api/patients`<br>`GET /api/doctors` | Live operational overview of scheduled visits, daily metrics, and doctor duty hours. |
+| **Dashboard** | `src/screens/dashboard/DashboardScreen.jsx` | `GET /api/appointments`<br>`GET /api/patients`<br>`GET /api/doctors` | Live operational overview of scheduled visits, daily metrics, and doctor duty hours. A doctor sees only their own appointments and weekly hours. |
 | **Dashboard** (admin) | `src/screens/admin/AdminDashboard.jsx` | `GET /api/admin/users`<br>`GET /api/admin/audit-logs?size=100` | Landing page: account counts, locked accounts, recent security events. No patient data, no automatic refresh. |
 | **Appointments** | `src/screens/appointments/AppointmentList.jsx` | `GET /api/appointments`<br>`GET /api/appointments/availability`<br>`POST /api/appointments`<br>`PATCH /api/appointments/{id}/complete`<br>`PATCH /api/appointments/{id}/cancel` | Schedule manager with live slot availability checker and booking modal. |
 | **Patients** | `src/screens/patients/PatientDirectory.jsx` | `GET /api/patients`<br>`POST /api/patients`<br>`PUT /api/patients/{id}`<br>`DELETE /api/patients/{id}`<br>`GET`, `PUT /api/patients/{id}/note-draft` | Patient records directory with modal for new patient registrations and editing existing patients. |
