@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { FORBIDDEN_MESSAGE, setForbiddenHandler } from "./api/client.js";
 import { useAuth } from "./auth/AuthContext.jsx";
 import NavBar, { ROLE_SCREENS } from "./components/NavBar.jsx";
 import CheckpointReminder from "./components/CheckpointReminder.jsx";
@@ -33,6 +34,17 @@ const SCREENS = {
 export default function App() {
   const { loading, user, pending, username, notice, advance, cancelPending } = useAuth();
   const [screen, setScreen] = useState(null);
+  const [forbidden, setForbidden] = useState(false);
+
+  // Any 403 replaces the whole screen, which also drops the data it held. Choosing a menu item starts afresh.
+  useEffect(() => {
+    setForbiddenHandler(() => setForbidden(true));
+    return () => setForbiddenHandler(() => {});
+  }, []);
+
+  useEffect(() => {
+    setForbidden(false);
+  }, [user?.username]);
 
   if (loading) return <LoadingSpinner />;
 
@@ -57,7 +69,13 @@ export default function App() {
   return (
     <div className="app-layout">
       <SessionWarning />
-      <NavBar current={current} onNavigate={setScreen} />
+      <NavBar
+        current={current}
+        onNavigate={(next) => {
+          setForbidden(false);
+          setScreen(next);
+        }}
+      />
       <div className="app-main-area">
         <header className="app-top-header">
           <h1 className="app-header-title">Clinica Medika Office - Management System</h1>
@@ -66,8 +84,16 @@ export default function App() {
           </p>
         </header>
         <main className="app-content">
-          {user.role === "ADMIN" && <CheckpointReminder />}
-          <ActiveScreen />
+          {forbidden ? (
+            <p className="error-banner" role="alert">
+              {FORBIDDEN_MESSAGE}
+            </p>
+          ) : (
+            <>
+              {user.role === "ADMIN" && <CheckpointReminder />}
+              <ActiveScreen />
+            </>
+          )}
         </main>
       </div>
     </div>

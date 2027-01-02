@@ -11,6 +11,14 @@ export const setUnauthorizedHandler = (fn) => {
   onUnauthorized = fn;
 };
 
+/** Shown for every 403 (docs/SECURITY_SPEC.md 6), whatever reason the server gave. */
+export const FORBIDDEN_MESSAGE = "You do not have permission to do this.";
+
+let onForbidden = () => {};
+export const setForbiddenHandler = (fn) => {
+  onForbidden = fn;
+};
+
 let onSessionExpiry = () => {};
 export const setSessionExpiryHandler = (fn) => {
   onSessionExpiry = fn;
@@ -38,9 +46,12 @@ async function request(path, options = {}) {
   // Auth endpoints report their own 401s (wrong password, no session yet).
   if (response.status === 401 && !path.startsWith("/auth/")) onUnauthorized();
 
+  const forbidden = response.status === 403 && !path.startsWith("/auth/"); // sign-in steps have no data to clear
+  if (forbidden) onForbidden();
+
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    const error = new Error(body.message ?? `Request failed: ${response.status}`);
+    const error = new Error(forbidden ? FORBIDDEN_MESSAGE : (body.message ?? `Request failed: ${response.status}`));
     error.retryAfter = Number(response.headers.get("Retry-After")) || 0; // seconds, set on account lockout
     throw error;
   }
