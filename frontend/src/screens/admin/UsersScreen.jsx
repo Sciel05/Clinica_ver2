@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { adminApi } from "../../api/admin.js";
 import { useAuth } from "../../auth/AuthContext.jsx";
+import { accountStatus, isLocked } from "../../utils/accounts.js";
 import LoadingSpinner from "../../components/LoadingSpinner.jsx";
 import ErrorBanner from "../../components/ErrorBanner.jsx";
 
@@ -14,15 +15,6 @@ const roleLabel = (role) => ROLES.find((r) => r.value === role)?.label ?? role;
 const EMPTY_FORM = { username: "", fullName: "", role: "RECEPTIONIST", doctorId: "" };
 
 const manila = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" });
-
-const isLocked = (u) => u.lockedUntil && Date.parse(u.lockedUntil) > Date.now();
-
-function accountStatus(u) {
-  if (!u.enabled) return { label: "Disabled", cls: "status-badge-unavailable" };
-  if (isLocked(u)) return { label: "Locked", cls: "status-badge-late" };
-  if (u.mustChangePassword || !u.mfaEnabled) return { label: "Setup pending", cls: "status-badge-unselected" };
-  return { label: "Active", cls: "status-badge-available" };
-}
 
 // Actions that change what a person can do need a second click; the server ends their session at once.
 const CONFIRMS = {

@@ -11,6 +11,7 @@ import RetentionScreen from "./screens/patients/RetentionScreen.jsx";
 import DoctorDirectory from "./screens/doctors/DoctorDirectory.jsx";
 import AppointmentList from "./screens/appointments/AppointmentList.jsx";
 import PaymentsScreen from "./screens/payments/PaymentsScreen.jsx";
+import AdminDashboard from "./screens/admin/AdminDashboard.jsx";
 import UsersScreen from "./screens/admin/UsersScreen.jsx";
 import AuditLogScreen from "./screens/admin/AuditLogScreen.jsx";
 import ReversalsScreen from "./screens/admin/ReversalsScreen.jsx";
@@ -19,8 +20,10 @@ import ChangePasswordScreen from "./screens/auth/ChangePasswordScreen.jsx";
 import SetupAuthenticatorScreen from "./screens/auth/SetupAuthenticatorScreen.jsx";
 import VerifyCodeScreen from "./screens/auth/VerifyCodeScreen.jsx";
 
+const Dashboard = () => (useAuth().user.role === "ADMIN" ? <AdminDashboard /> : <DashboardScreen />);
+
 const SCREENS = {
-  dashboard: DashboardScreen,
+  dashboard: Dashboard,
   appointments: AppointmentList,
   patients: PatientDirectory,
   doctors: DoctorDirectory,

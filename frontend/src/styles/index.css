@@ -551,6 +551,10 @@ body {
   gap: 1.25rem;
 }
 
+.metrics-grid-4 {
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+}
+
 .metric-card {
   background-color: var(--card-bg);
   border-radius: 12px;
